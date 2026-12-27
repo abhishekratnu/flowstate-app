@@ -3,7 +3,7 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 9 are built.** 268 server tests and 64 browser-side tests passed on
+Current state: **milestones 1 to 10 are built.** 284 server tests and 64 browser-side tests passed on
 2026-12-27.
 
 ---
@@ -720,13 +720,58 @@ No real app is connected yet, so the tests bring a **mock provider**, a small st
 
 ---
 
-## 12. Testing
+## 12. Milestone 10: running it for real
+
+### The logic
+
+Until now the app ran on your own computer. A real app can only send events to a public `https`
+address, so it has to run on a server, and a server on the internet has to look after itself: stop
+password guessing, survive a lost disk, say when something is wrong and not grow for ever.
+
+### The technology
+
+Four containers, described in [compose.prod.yaml](compose.prod.yaml):
+
+| Container | Job |
+|---|---|
+| `proxy` (Caddy) | The only one reachable from outside. Gets the HTTPS certificate and passes requests on |
+| `app` | Flowstate, built by the [Dockerfile](Dockerfile), run as an ordinary user |
+| `postgres` | The database |
+| `backup` | Writes a dump every night and keeps 14 days |
+
+The encryption key lives in `.env`, never in the database, so a stolen backup does not give away
+tokens. It also means **you must keep your own copy of the key**: a backup cannot bring it back.
+
+### The code
+
+- **Sign-in limit** ([LoginThrottle](src/main/java/com/example/flowstate/security/LoginThrottle.java)):
+  five tries per address, counted *before* the password is checked so that guesses sent at the same
+  moment count. Per address, so a stranger guessing does not lock you out. The proxy overwrites the
+  caller's `X-Forwarded-For`, so the address cannot be faked. IPv6 addresses count per network.
+  Behind Docker without IPv6 set up, and in Docker Desktop, several callers can appear as one address.
+- **Health:** `/actuator/health` answers `UP` or `DOWN` without a login. A mail server that is down
+  does not count.
+- **Parked runs** ([ParkedRunAlert](src/main/java/com/example/flowstate/maintenance/ParkedRunAlert.java)):
+  emails names and a link, never data. If sending fails it is logged and not tried again; the run
+  list still shows the run.
+- **Old data** ([OldEvents](src/main/java/com/example/flowstate/maintenance/OldEvents.java)): hourly,
+  deletes events whose run ended over 30 days ago. Unfinished runs stay.
+- **Restore** ([deploy/restore.sh](deploy/restore.sh)): loads the dump into a second database, and
+  only if that works swaps the two.
+
+Tried on this computer with the real containers: HTTPS with a local certificate, the sign-in limit, a
+run that parked and sent its email to a stand-in mail server, and a restore of both a good and a
+broken file. Not tried: a public certificate, which needs a real domain.
+
+---
+
+## 13. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
 happen. There were 22 tests after milestone 1, 73 after milestone 2, 93 after milestone 3, 166 after
 milestone 4, 177 after milestone 5 (some file-reading tests were replaced) and 184 after milestone 6,
 plus 43 for the browser side. Milestone 7
-brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. The browser-side ones use a simulated browser, so they check behaviour, not looks.
+brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. Milestone 10 brought the server ones to 284. The browser-side ones use a simulated browser, so they check behaviour, not looks.
 They cover forged signatures, oversized bodies, duplicates, rollback, retries, parking, replay,
 expressions and each step. The `http` tests run against a small local web server, and the email
 tests use a stand-in that records instead of sending.
@@ -741,7 +786,7 @@ milestone 5 it included upgrading a database that the milestone 4 app had writte
 
 ---
 
-## 13. Try it
+## 14. Try it
 
 1. Create `.env` as described in [README.md](README.md), start the app, open http://localhost:8080 and
    log in.
@@ -768,12 +813,15 @@ only, and you get `401`.
 
 ---
 
-## 14. Not built yet
+## 15. Not built yet
 
-- Deployment, backups and login throttling: milestone 10, next.
+- Putting it on a real server: everything is ready and was tried on this computer, but no server or
+  domain has been set up.
+- Copying backups to another machine automatically.
 - Changing the encryption key without reconnecting everything.
 - Loops inside loops.
-- Real app connectors: milestone 11. Until then only the mock app uses OAuth2.
+- Waiting for an event: milestone 11, next. Undoing a run: milestone 12.
+- Real app connectors: milestone 13. Until then only the mock app uses OAuth2.
 - Slack allows one event URL per app, while there is one hook per workflow. Not handled yet.
 
 The full list is in [PLAN.md](PLAN.md).
@@ -791,3 +839,5 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Milestone 7: `if`, `switch`, `loop`, `merge`, independent branches, error paths, failure workflows |
 | 2026-12-27 | Milestone 8: schedule and manual triggers, Run now, seven templates, `lines` function |
 | 2026-12-27 | Milestone 9: connections by OAuth2 and API key, encrypted storage, `connection` in `http` steps, paused runs, connections page |
+| 2026-12-27 | Milestone 10: container image, production Compose file with HTTPS, sign-in limit, health check, parked-run email, deletion of old data, backups and restore |
+| 2026-12-27 | Plan: added wait for event (milestone 11) and undo a run (12); first real app and more apps moved to 13 and 14 |

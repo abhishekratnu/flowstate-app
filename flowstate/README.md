@@ -23,6 +23,53 @@ of it and have it send `X-Forwarded-Proto`, so the session cookie is marked `Sec
 
 `FLOWSTATE_DB_PASSWORD` takes effect when the database volume is first created.
 
+## On a server
+
+Needs a Linux server with Docker and Compose, ports 80 and 443 open, and a domain name whose DNS
+points at it. Copy both folders (`flowstate` and `flowstate-frontend`) there, then, in `flowstate`:
+
+```sh
+cp .env.example .env      # fill it in, including FLOWSTATE_DOMAIN and a new database password
+docker compose -f compose.prod.yaml up -d --build
+```
+
+Open `https://your-domain`. The proxy gets the certificate by itself. Only the proxy is reachable
+from outside. The production setup has its own database, separate from the one used for development.
+
+**Keep a copy of `FLOWSTATE_ENCRYPTION_KEY` away from the server**, for example in a password
+manager. It is deliberately not in the database backups, and without it saved connections cannot be
+read.
+
+To update, copy the new code over and run the same `up -d --build`. Run `./mvnw test` first: the
+image is built without tests.
+
+### Backups
+
+A dump of the database is written to `backups/` when the stack starts and every night at 02:00 UTC,
+and kept for 14 days. They are on the same disk as the database, so **copy them to another machine**.
+They hold event data, so treat them as private (on Linux they belong to root).
+
+```sh
+docker compose -f compose.prod.yaml exec -T backup sh /backup.sh now   # one now
+deploy/restore.sh backups/flowstate-20270101T020000Z.dump              # put one back
+```
+
+A restore loads the file beside the current database first, so a bad file changes nothing, and keeps
+the replaced database as `flowstate_before_restore` until the next restore. On a new server: fill in
+`.env` with the same key, start the stack, copy the dump into `backups/` and restore it. Runs that
+were unfinished when the dump was made carry on after a restore, so a step may happen a second time.
+
+### Looking after itself
+
+- **Sign-in:** five attempts without success block that address for 15 minutes. Restarting forgets.
+- **Health:** `GET /actuator/health` needs no login and says only `UP` or `DOWN`. Point an uptime
+  monitor at it.
+- **Parked runs:** set `FLOWSTATE_ALERT_EMAIL` and the SMTP settings to be emailed. The message names
+  the workflow and step and links to the run; it carries no event data.
+- **Old data:** events and their runs are deleted 30 days after the run ended (`FLOWSTATE_RETENTION`).
+  Unfinished runs are kept. An event deleted this way would be accepted again if re-sent, but its old
+  signature time is refused.
+
 ## Workflows
 
 Workflows are stored in the database and built in the browser:
@@ -88,7 +135,7 @@ A template is a file in `src/main/resources/templates`, with blanks written `[[n
 | Kind | How |
 |---|---|
 | API key | Paste the key and say which hosts it may be sent to, and in which header |
-| OAuth2 | Sign in at the app and allow access. No real app has a connector yet: that is milestone 11 |
+| OAuth2 | Sign in at the app and allow access. No real app has a connector yet: that is milestone 13 |
 
 - A connection is only ever sent to its own hosts, over https (or within this machine). A step with
   another host is refused.

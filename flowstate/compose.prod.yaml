@@ -1,0 +1,73 @@
+# The app on a server: docker compose -f compose.prod.yaml up -d --build
+# A project of its own, so that it never shares a database with the compose.yaml used for development.
+name: flowstate-prod
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: flowstate
+      POSTGRES_USER: flowstate
+      POSTGRES_PASSWORD: ${FLOWSTATE_DB_PASSWORD:?set it in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # over the network, which is not there yet while the database is being created
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "flowstate"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build:
+      context: ..
+      dockerfile: flowstate/Dockerfile
+    restart: unless-stopped
+    env_file: ${FLOWSTATE_ENV_FILE:-.env}
+    environment:
+      # the proxy reaches it from another container, whatever .env says
+      FLOWSTATE_BIND_ADDRESS: 0.0.0.0
+      FLOWSTATE_DB_URL: jdbc:postgresql://postgres:5432/flowstate
+      FLOWSTATE_PUBLIC_URL: https://${FLOWSTATE_DOMAIN:?set it in .env}
+      # no file is mounted: import workflows from the page
+      FLOWSTATE_WORKFLOWS_FILE: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+    stop_grace_period: 60s
+
+  # Gets and renews the certificate for FLOWSTATE_DOMAIN by itself.
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      FLOWSTATE_DOMAIN: ${FLOWSTATE_DOMAIN}
+    ports:
+      - "${FLOWSTATE_HTTP_PORT:-80}:80"
+      - "${FLOWSTATE_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: flowstate
+      PGPASSWORD: ${FLOWSTATE_DB_PASSWORD}
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:

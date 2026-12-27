@@ -30,9 +30,11 @@ update the README, commit. Large milestones may take more than one session.
 | 7 | Branching, merging, loops | Done |
 | 8 | Schedule and manual triggers, templates | Done |
 | 9 | Connections: OAuth2 and API keys | Done |
-| 10 | Deployment and hardening | Next |
-| 11 | First real app, polling triggers | |
-| 12 | More apps | |
+| 10 | Deployment and hardening | Done |
+| 11 | Wait for event | Next |
+| 12 | Undo a run | |
+| 13 | First real app, polling triggers | |
+| 14 | More apps | |
 
 ### 3. Graph engine, worker, run history
 
@@ -98,26 +100,57 @@ update the README, commit. Large milestones may take more than one session.
 - Nightly backup and a tested restore. Encryption key backed up separately.
 - Health check, email on parked runs, deletion of old event data.
 
-### 11. First real app
+### 11. Wait for event
+
+- A `wait` step: a run pauses until a matching signed event arrives, or until a deadline (up to 30 days).
+- Its settings: the webhook address and signing secret of the awaited event, the field to read from it,
+  the value from the run it must equal, and the timeout. Exits: `received` and `timeout`. Later steps
+  can read the event's data.
+- The same signature, timestamp, duplicate and size rules as trigger webhooks.
+- A waiting run holds no worker and survives restarts. An event that arrives shortly before the wait
+  starts is not lost. Exactly one exit is taken, and a duplicate never resumes a run twice.
+- The run page shows what is awaited and until when. Not inside loops in this version.
+
+**Done when:** "send invoice, wait up to 3 days for a payment with the same `order_id`, then thank or
+remind" works against a local mock server.
+
+### 12. Undo a run
+
+- An `http` step can have an undo request (method, URL, headers, body, connection) that may use the
+  step's own response. It follows the `http` step's host, HTTPS, redirect, timeout and size rules.
+- Editing a workflow doesn't change how old runs are undone. Resolved secrets and tokens are never stored.
+- From a finished or parked run: a preview, then a confirmation. Undo runs in the job queue, in reverse
+  order of completion, including each loop item. Emails and steps without an undo request show as
+  "can't undo".
+- The same undo is never knowingly sent twice. An unknown outcome is marked and asked about, not retried.
+  A failure stops the undo and it can be retried.
+- A record of who undid what and when, kept by the data retention rule.
+
+Not included: bulk undo, automatic undo, undo steps inside a workflow, app-specific connectors,
+detecting records edited by someone else.
+
+**Done when:** a finished run's requests to a local mock server can be previewed and reversed.
+
+### 13. First real app
 
 - A connector package: triggers, actions, forms for the editor, templates.
 - Polling triggers, with a saved position so each item is processed once.
 - GitHub sends no signed timestamp, so it can't meet the current stale-timestamp rule. Slack
   signs one, which fits. Confirm its PKCE support first.
 
-### 12. More apps
+### 14. More apps
 
 One at a time. Each should need a new package and templates, and no core changes.
 
 ## Not included
 
 - A code step running your own JavaScript or Python. It needs a secure sandbox; worth
-  revisiting after milestone 12.
+  revisiting after milestone 14.
 - Teams, billing, a public connector marketplace, AI steps.
 
 ## Decisions for you
 
 | Decision | Suggestion | Needed by |
 |---|---|---|
-| First app | Slack | Milestone 11 |
+| First app | Slack | Milestone 13 |
 | How long to keep event data | 30 days | Milestone 10 |

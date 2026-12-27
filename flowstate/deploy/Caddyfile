@@ -1,0 +1,9 @@
+{$FLOWSTATE_DOMAIN} {
+	encode gzip
+	# the app itself refuses a webhook over 1 MB
+	request_body {
+		max_size 2MB
+	}
+	# sets X-Forwarded-For itself, ignoring what a caller sends
+	reverse_proxy app:8080
+}

@@ -60,9 +60,11 @@ One per session, tests first. Large ones may take more than one. Details are in 
 7. Branching, merging, loops (done)
 8. Schedule and manual triggers, templates (done)
 9. Connections: OAuth2 (against a local mock provider) and API keys (done)
-10. Deployment and hardening
-11. First real app (not chosen yet), polling triggers
-12. More apps
+10. Deployment and hardening (done)
+11. Wait for event
+12. Undo a run
+13. First real app (not chosen yet), polling triggers
+14. More apps
 
 ## Out of scope for now
 

@@ -1,0 +1,11 @@
+# Only what the build copies; secrets and build output stay out.
+*
+!flowstate/.mvn
+!flowstate/mvnw
+!flowstate/pom.xml
+!flowstate/src
+!flowstate-frontend
+flowstate-frontend/node_modules
+flowstate-frontend/dist
+**/.env
+**/.env.*

@@ -39,3 +39,6 @@ build/
 
 ### Local workflows (holds hook IDs) ###
 workflows.yaml
+
+### Database backups (they hold event data) ###
+backups/
