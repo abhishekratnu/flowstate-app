@@ -3,7 +3,7 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 8 are built.** 221 server tests and 52 browser-side tests passed on
+Current state: **milestones 1 to 9 are built.** 268 server tests and 64 browser-side tests passed on
 2026-12-27.
 
 ---
@@ -52,6 +52,7 @@ Sender ──► Receiver ──► Database ──► Worker ──► Steps
 | **TypeScript** | JavaScript with types | Mistakes such as a misspelled field are caught before running |
 | **Vite**, **Vitest** | Turns the browser code into files to serve; runs its tests | The usual pair for React |
 | **SMTP** (Spring Mail) | The protocol for handing email to a mail server | The `email` step |
+| **Spring Security OAuth2 client** | Speaks the OAuth2 protocol | A mistake in it would be a security hole |
 | **Docker** | Runs software in isolated containers | Runs Postgres without installing it |
 | **Testcontainers** | Starts a throwaway Postgres for tests | Tests use a real database |
 
@@ -72,6 +73,7 @@ pages). All Java code is under `src/main/java/com/example/flowstate/`.
 | `webhook/` | Receiving and storing events |
 | `connector/` | The contract every app plug-in follows |
 | `connectors/` | The plug-ins, one folder per app |
+| `connection/` | Access to accounts at other apps: encryption, OAuth2, renewal |
 | `workflow/` | Stored workflows, triggers, templates, validation, YAML, and the step graph |
 | `schedule/` | Starting workflows when their time comes |
 | `api/` | The REST API, and the address of each page |
@@ -639,13 +641,92 @@ for about 71 minutes before the error path sends the email. It isn't a quick ala
 
 ---
 
-## 11. Testing
+## 11. Milestone 9: connections
+
+**Logic:** useful APIs want to know who is asking. Until now the only way was a token in an environment
+variable, which means editing a file and restarting, and doesn't work for apps whose tokens change every hour.
+A **connection** is a named, stored permission to use an account elsewhere. A step just says which one.
+
+### Two ways to be let in
+
+| Kind | Like | How it works |
+|---|---|---|
+| **API key** | A spare house key | You copy it from the app. It works until you cancel it |
+| **OAuth2** | A visitor's pass from the front desk | You sign in *at the app*, which then gives Flowstate a pass. Flowstate never sees your password |
+
+### The OAuth2 dance
+
+```
+You ─► "Connect" ─► Flowstate makes up a secret state and verifier, and remembers them
+You ─► the app's own page ─► you press Allow
+App ─► sends your browser back to /oauth/callback/{app} with a code and the state
+Flowstate ─► gives the app the code + verifier + its own client secret ─► gets the tokens
+```
+
+| Attack | Defence |
+|---|---|
+| Someone tricks you into finishing *their* sign-in | The **state** must be one this server made, works once, and ends after 10 minutes |
+| Someone steals the code on its way back | **PKCE**: the code is useless without the verifier, which never left the server |
+| One app passes off its answer as another's | Each app has its own callback address, checked against the state |
+| A stranger opens the callback address | It needs your login, like every page |
+
+Spring Security speaks the protocol; [OAuthClient.java](src/main/java/com/example/flowstate/connection/OAuthClient.java)
+wraps it. One surprise there: Spring treats a token without a stated lifetime as ending after one second, so we
+note whether the app gave one.
+
+### Storing it
+
+[Vault.java](src/main/java/com/example/flowstate/connection/Vault.java) encrypts with **AES-256-GCM**, using a key
+from the environment. Someone with only a copy of the database can read nothing. GCM also notices any change, and
+each connection's number is mixed in, so swapping two rows doesn't work either. The API returns names and hosts,
+never keys or tokens.
+
+**A limit to understand:** lose `FLOWSTATE_ENCRYPTION_KEY` and every connection has to be made again.
+
+### Where it may go
+
+Every connection has a list of **hosts**. For an app the connector declares them; for a plain API key you do.
+[HttpStep.java](src/main/java/com/example/flowstate/engine/steps/HttpStep.java) checks scheme, host and port when
+you save *and* just before sending, so a mistake in a workflow can't hand your token to someone else. The token is
+replaced by `[secret]` in what is recorded.
+
+### Renewing
+
+An **access token** often lasts an hour. A **refresh token** gets the next one, and many apps accept each refresh
+token only once. If two runs renewed at the same time, the second would look like a thief and the app would cancel
+everything. So [Connections.java](src/main/java/com/example/flowstate/connection/Connections.java) locks the
+connection's row, looks again whether renewal is still needed, and only then asks. If an app refuses a token early
+(401), it is renewed once and the request sent again.
+
+### When access is withdrawn
+
+If the app answers `invalid_grant`, only you can fix it. Retrying is pointless, and parking would need you to replay
+each run. So there is a new state, **paused**:
+
+```
+running ─► paused ─► (you reconnect) ─► queued ─► running
+```
+
+The attempt isn't counted, the error path isn't taken, and other branches carry on. Reconnecting wakes every run
+held by that connection ([Resume.java](src/main/java/com/example/flowstate/engine/Resume.java)).
+
+The delicate moment is reconnecting just as a run is being put aside: each could miss the other, and the run would
+sleep for ever. Both therefore lock the connection's row first, so one always sees what the other did.
+
+### Trying it
+
+No real app is connected yet, so the tests bring a **mock provider**, a small stand-in as strict as a real one.
+`./mvnw spring-boot:test-run` starts the app with it, on a throwaway database.
+
+---
+
+## 12. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
 happen. There were 22 tests after milestone 1, 73 after milestone 2, 93 after milestone 3, 166 after
 milestone 4, 177 after milestone 5 (some file-reading tests were replaced) and 184 after milestone 6,
 plus 43 for the browser side. Milestone 7
-brought them to 199 and 49, and milestone 8 to 221 and 52. Those use a simulated browser, so they check behaviour, not looks.
+brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. The browser-side ones use a simulated browser, so they check behaviour, not looks.
 They cover forged signatures, oversized bodies, duplicates, rollback, retries, parking, replay,
 expressions and each step. The `http` tests run against a small local web server, and the email
 tests use a stand-in that records instead of sending.
@@ -660,7 +741,7 @@ milestone 5 it included upgrading a database that the milestone 4 app had writte
 
 ---
 
-## 12. Try it
+## 13. Try it
 
 1. Create `.env` as described in [README.md](README.md), start the app, open http://localhost:8080 and
    log in.
@@ -687,11 +768,12 @@ only, and you get `401`.
 
 ---
 
-## 13. Not built yet
+## 14. Not built yet
 
-- Connections with OAuth2 or API keys: milestone 9, next.
+- Deployment, backups and login throttling: milestone 10, next.
+- Changing the encryption key without reconnecting everything.
 - Loops inside loops.
-- Real app connectors: milestone 11. The OAuth library is installed but unused.
+- Real app connectors: milestone 11. Until then only the mock app uses OAuth2.
 - Slack allows one event URL per app, while there is one hook per workflow. Not handled yet.
 
 The full list is in [PLAN.md](PLAN.md).
@@ -708,3 +790,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Milestone 6: visual editor in `flowstate-frontend`, sample events, step tests, test runs, unfinished drafts |
 | 2026-12-27 | Milestone 7: `if`, `switch`, `loop`, `merge`, independent branches, error paths, failure workflows |
 | 2026-12-27 | Milestone 8: schedule and manual triggers, Run now, seven templates, `lines` function |
+| 2026-12-27 | Milestone 9: connections by OAuth2 and API key, encrypted storage, `connection` in `http` steps, paused runs, connections page |

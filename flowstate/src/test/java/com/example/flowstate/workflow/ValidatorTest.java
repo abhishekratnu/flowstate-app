@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import com.example.flowstate.connectors.generic.GenericConnector;
 import com.example.flowstate.engine.steps.FilterStep;
+import com.example.flowstate.connection.Accounts;
 import com.example.flowstate.engine.steps.HttpStep;
 import com.example.flowstate.engine.steps.LogStep;
 import com.example.flowstate.engine.steps.SetStep;
@@ -28,7 +29,7 @@ class ValidatorTest {
 
 	private final Validator validator = new Validator(List.of(new GenericConnector(Clock.systemUTC())),
 			List.of(new LogStep(), new SetStep(), new FilterStep(),
-					new HttpStep(JsonMapper.builder().build(), Duration.ofSeconds(1), 1000)),
+					new HttpStep(JsonMapper.builder().build(), Duration.ofSeconds(1), 1000, Accounts.NONE)),
 			ENV::get);
 
 	@Test

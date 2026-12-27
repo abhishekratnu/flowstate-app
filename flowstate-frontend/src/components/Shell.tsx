@@ -13,6 +13,7 @@ export function Shell() {
         <nav>
           <NavLink to="/" end>Workflows</NavLink>
           <NavLink to="/templates">Templates</NavLink>
+          <NavLink to="/connections">Connections</NavLink>
           <NavLink to="/runs">Runs</NavLink>
         </nav>
         <button className="quiet end" onClick={() => void signOut()}>Sign out</button>

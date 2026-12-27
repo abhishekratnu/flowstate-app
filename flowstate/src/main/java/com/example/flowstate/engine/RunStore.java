@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -146,7 +147,7 @@ public class RunStore {
 				insert into run_step (run_id, node_id, item, type, status, attempts) values (?, ?, ?, ?, 'running', 1)
 				on conflict (run_id, node_id, item) do update
 					set status = 'running', attempts = run_step.attempts + 1, error = null, finished_at = null,
-						resume_at = null
+						resume_at = null, paused_by = null
 				returning attempts""")
 				.params(runId, node.id(), item, node.type())
 				.query(Integer.class)
@@ -167,6 +168,33 @@ public class RunStore {
 				where run_id = ? and node_id = ? and item = ?""")
 				.params(toJson(output), resumeAt.atOffset(ZoneOffset.UTC), runId, nodeId, item)
 				.update();
+	}
+
+	/** Not a failure: the attempt that has just been counted is taken back. */
+	void stepPaused(long runId, String nodeId, int item, String error, String connection) {
+		jdbc.sql("""
+				update run_step set status = 'paused', error = ?, paused_by = ?, attempts = attempts - 1
+				where run_id = ? and node_id = ? and item = ?""")
+				.params(error, connection, runId, nodeId, item)
+				.update();
+	}
+
+	/** @param paused whether nothing else in the run is going on, so that it has no job */
+	record Held(long eventId, boolean paused) {
+	}
+
+	/** Every run with a step held by this connection. Those that are paused are queued. */
+	List<Held> releaseHeldBy(String connection) {
+		var runs = " id in (select run_id from run_step where status = 'paused' and paused_by = ?)";
+		var paused = jdbc.sql("update run set status = 'queued' where status = 'paused' and" + runs + " returning event_id")
+				.param(connection)
+				.query((row, n) -> new Held(row.getLong("event_id"), true))
+				.list();
+		var others = jdbc.sql("select event_id from run where status in ('running', 'waiting', 'retrying') and" + runs)
+				.param(connection)
+				.query((row, n) -> new Held(row.getLong("event_id"), false))
+				.list();
+		return Stream.concat(paused.stream(), others.stream()).toList();
 	}
 
 	void waitOver(long runId, String nodeId, int item) {

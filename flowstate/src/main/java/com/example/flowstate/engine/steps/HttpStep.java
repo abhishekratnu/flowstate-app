@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
@@ -24,6 +25,10 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import com.example.flowstate.connection.Access;
+import com.example.flowstate.connection.Accounts;
+import com.example.flowstate.connection.Origins;
+import com.example.flowstate.connection.ReconnectNeeded;
 import com.example.flowstate.engine.Step;
 import com.example.flowstate.engine.StepContext;
 import com.example.flowstate.engine.StepInfo;
@@ -55,9 +60,11 @@ public class HttpStep implements Step {
 	private final JsonMapper json;
 	private final Duration timeout;
 	private final int maxResponseBytes;
+	private final Accounts accounts;
 
 	public HttpStep(JsonMapper json, @Value("${flowstate.http.timeout}") Duration timeout,
-			@Value("${flowstate.http.max-response-bytes}") int maxResponseBytes) {
+			@Value("${flowstate.http.max-response-bytes}") int maxResponseBytes, Accounts accounts) {
+		this.accounts = accounts;
 		this.json = json;
 		this.timeout = timeout;
 		this.maxResponseBytes = maxResponseBytes;
@@ -75,6 +82,8 @@ public class HttpStep implements Step {
 						List.of("GET", "POST", "PUT", "PATCH", "DELETE")),
 				Field.of("url", "URL", Kind.TEXT, true, "The host must be written out; data may only follow it.",
 						"https://api.example.com/orders/{{trigger.body.id}}"),
+				Field.of("connection", "Connection", Kind.CONNECTION, false,
+						"Signs the request in to an app you connected. Sent only to that app's hosts.", ""),
 				Field.of("headers", "Headers", Kind.PAIRS, false, "", ""),
 				Field.of("body", "Body", Kind.VALUE, false, "Text, or JSON to send data.",
 						"{\"email\": \"{{trigger.body.email}}\"}")), false);
@@ -87,7 +96,7 @@ public class HttpStep implements Step {
 
 	@Override
 	public void validate(Map<String, Object> config) {
-		Settings.only(config, "method", "url", "headers", "body");
+		Settings.only(config, "method", "url", "connection", "headers", "body");
 		Settings.require(config, "url");
 		if (!(config.get("url") instanceof String url) || !FIXED_START.matcher(url).lookingAt()) {
 			throw new IllegalArgumentException(
@@ -96,6 +105,30 @@ public class HttpStep implements Step {
 		if (config.get("headers") != null && !(config.get("headers") instanceof Map)) {
 			throw new IllegalArgumentException("'headers' must be names and values");
 		}
+		if (config.get("connection") != null) {
+			checkConnection(config, URI.create(start(url)));
+		}
+	}
+
+	/** @param uri where the request goes: the credentials may not go just anywhere */
+	private void checkConnection(Map<String, Object> config, URI uri) {
+		var name = String.valueOf(config.get("connection"));
+		var permit = accounts.permit(name);
+		if (!permit.origins().contains(Origins.of(uri))) {
+			throw new IllegalArgumentException("the connection " + name + " may only be used with "
+					+ String.join(", ", permit.origins()));
+		}
+		if (config.get("headers") instanceof Map<?, ?> headers && headers.keySet().stream()
+				.anyMatch(header -> permit.header().equalsIgnoreCase(String.valueOf(header)))) {
+			throw new IllegalArgumentException("the connection " + name + " already sets the header " + permit.header());
+		}
+	}
+
+	/** Scheme, host and port. */
+	private static String start(String url) {
+		var start = FIXED_START.matcher(url);
+		start.lookingAt();
+		return start.group();
 	}
 
 	@Override
@@ -110,7 +143,10 @@ public class HttpStep implements Step {
 			return value;
 		};
 		try {
-			return StepResult.of(redactTree(send(context.config(), data), secrets));
+			return StepResult.of(redactTree(send(context.config(), data, secrets), secrets));
+		}
+		catch (ReconnectNeeded e) {
+			throw e;
 		}
 		catch (Exception e) {
 			// a new exception without the cause, so that neither history nor the log can hold a secret
@@ -122,7 +158,8 @@ public class HttpStep implements Step {
 		}
 	}
 
-	private Map<String, Object> send(Map<String, Object> config, Function<String, Object> data) throws Exception {
+	private Map<String, Object> send(Map<String, Object> config, Function<String, Object> data,
+			List<String> secrets) throws Exception {
 		validate(config);
 		var uri = uri((String) config.get("url"), data);
 		var body = config.get("body") == null ? null : Template.renderTree(config.get("body"), data);
@@ -144,7 +181,21 @@ public class HttpStep implements Step {
 		request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
 				: HttpRequest.BodyPublishers.ofString(body instanceof String text ? text : json.writeValueAsString(body)));
 
-		var response = exchange(request.build());
+		HttpResponse<byte[]> response;
+		if (config.get("connection") == null) {
+			response = exchange(request.build());
+		}
+		else {
+			checkConnection(config, uri);
+			var name = String.valueOf(config.get("connection"));
+			var access = accounts.access(name);
+			response = exchange(signedIn(request, access, secrets));
+			// refused before its time: a request that was not let in did nothing, so it can be sent again
+			var other = response.statusCode() == 401 ? accounts.renewed(name, access) : Optional.<Access>empty();
+			if (other.isPresent()) {
+				response = exchange(signedIn(request, other.get(), secrets));
+			}
+		}
 		var text = new String(response.body(), StandardCharsets.UTF_8);
 		var status = response.statusCode();
 		if (status < 200 || status >= 300) {
@@ -160,6 +211,11 @@ public class HttpStep implements Step {
 			}
 		}
 		return Map.of("status", status, "body", answer == null ? "" : answer);
+	}
+
+	private static HttpRequest signedIn(HttpRequest.Builder request, Access access, List<String> secrets) {
+		secrets.add(access.secret());
+		return request.copy().setHeader(access.header(), access.value()).build();
 	}
 
 	private HttpResponse<byte[]> exchange(HttpRequest request) throws Exception {

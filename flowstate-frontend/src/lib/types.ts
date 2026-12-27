@@ -61,7 +61,7 @@ export interface Version {
   savedAt: string
 }
 
-export type FieldKind = 'TEXT' | 'LONG_TEXT' | 'CHOICE' | 'PAIRS' | 'VALUE' | 'LIST'
+export type FieldKind = 'TEXT' | 'LONG_TEXT' | 'CHOICE' | 'PAIRS' | 'VALUE' | 'LIST' | 'CONNECTION'
 
 export interface Field {
   name: string
@@ -86,6 +86,8 @@ export interface Catalog {
   steps: StepType[]
   webhookSecrets: Record<string, string[]>
   secrets: string[]
+  /** names of the connections a step can use */
+  connections?: string[]
 }
 
 export interface Sample {
@@ -102,7 +104,7 @@ export interface TestResult {
   error: string | null
 }
 
-export type RunStatus = 'queued' | 'running' | 'waiting' | 'retrying' | 'succeeded' | 'parked'
+export type RunStatus = 'queued' | 'running' | 'waiting' | 'retrying' | 'paused' | 'succeeded' | 'parked'
 
 export interface RunSummary {
   id: number
@@ -118,7 +120,7 @@ export interface RunStep {
   /** the loop item it worked on, or -1 outside a loop */
   item: number
   type: string
-  status: 'running' | 'waiting' | 'succeeded' | 'failed'
+  status: 'running' | 'waiting' | 'paused' | 'succeeded' | 'failed'
   attempts: number
   /** JSON as text */
   output: string | null
@@ -149,4 +151,46 @@ export interface Template {
   description: string
   trigger: TriggerType
   blanks: Blank[]
+}
+
+/** An app that can be connected. */
+export interface ConnectableApp {
+  id: string
+  label: string
+  kind: 'oauth2' | 'api_key'
+  /** empty if the owner says where a key may be sent */
+  hosts: string[]
+  /** variables the server still needs */
+  missing: string[]
+  /** the address to register with the app */
+  callback: string | null
+}
+
+export interface Connection {
+  id: number
+  app: string
+  name: string
+  status: 'connected' | 'reconnect_needed'
+  hosts: string[]
+  /** the header a key is sent in; null for an app one signs in to */
+  header: string | null
+  createdAt: string
+  /** names of workflows */
+  usedBy: string[]
+}
+
+export interface Connections {
+  /** whether the server has a key to encrypt with */
+  ready: boolean
+  apps: ConnectableApp[]
+  connections: Connection[]
+}
+
+export interface NewKey {
+  app: string
+  name: string
+  key: string
+  hosts?: string[]
+  header?: string
+  prefix?: string
 }

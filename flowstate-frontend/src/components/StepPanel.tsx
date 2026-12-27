@@ -101,7 +101,8 @@ export function StepPanel({ step, loop, taken, earlier, catalog, problems, sampl
             <PairsInput label="Values" value={step.config} onChange={onChange} />
           </div>
         ) : type?.info.fields.map((field) => (
-          <FieldInput key={field.name} field={field} value={step.config[field.name]}
+          <FieldInput key={field.name} value={step.config[field.name]}
+            field={field.kind === 'CONNECTION' ? { ...field, options: catalog.connections ?? [] } : field}
             onChange={(value) => onChange(value === undefined ? without(field.name) : { ...step.config, [field.name]: value })} />
         ))}
         {leftovers.map((name) => (

@@ -56,7 +56,7 @@ function summary(catalog: Catalog, type: string, config: Config): string {
 
 /** A step in a loop has a result per item; the node shows the one that matters most. */
 export function statusOf(steps: RunStep[]): RunStep['status'] | null {
-  return (['failed', 'waiting', 'running', 'succeeded'] as const).find((s) => steps.some((step) => step.status === s)) ?? null
+  return (['failed', 'paused', 'waiting', 'running', 'succeeded'] as const).find((s) => steps.some((step) => step.status === s)) ?? null
 }
 
 const StepNode = memo(function StepNode({ id, data, selected }: NodeProps<StepFlowNode>) {

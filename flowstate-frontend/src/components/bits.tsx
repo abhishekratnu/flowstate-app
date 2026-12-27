@@ -1,7 +1,10 @@
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-const WORDS: Record<string, string> = { parked: 'needs attention', retrying: 'failed, will retry' }
+const WORDS: Record<string, string> = {
+  parked: 'needs attention', retrying: 'failed, will retry',
+  paused: 'waiting for a connection', connected: 'connected', reconnect_needed: 'reconnect needed',
+}
 
 export function Status({ status }: { status: string }) {
   return <span className={`status ${status}`}>{WORDS[status] ?? status}</span>

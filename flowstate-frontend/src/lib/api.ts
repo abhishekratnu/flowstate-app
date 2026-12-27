@@ -1,5 +1,5 @@
 import type {
-  Catalog, Draft, Problem, Run, RunSummary, Sample, Step, Edge, Summary, Template, TestResult, Version, Workflow,
+  Catalog, Connection, Connections, Draft, NewKey, Problem, Run, RunSummary, Sample, Step, Edge, Summary, Template, TestResult, Version, Workflow,
 } from './types'
 
 export class ApiError extends Error {
@@ -92,6 +92,14 @@ export const api = {
   templates: () => json<Template[]>('GET', '/api/templates'),
   useTemplate: (id: string, filled: { name: string; connector: string | null; secretEnv: string | null; values: Record<string, string> }) =>
     json<Workflow>('POST', `/api/templates/${id}`, filled),
+
+  connections: () => json<Connections>('GET', '/api/connections'),
+  addKey: (key: NewKey) => json<Connection>('POST', '/api/connections', key),
+  replaceKey: (id: number, key: string) => json<Connection>('PUT', `/api/connections/${id}/key`, { key }),
+  /** Gives the address of the app's page to send the browser to. */
+  authorize: (what: { app: string; name: string } | { id: number }) =>
+    json<{ url: string }>('POST', '/api/connections/authorize', what),
+  removeConnection: async (id: number) => void (await send('DELETE', `/api/connections/${id}`)),
 
   runs: (workflowId?: number) => json<RunSummary[]>('GET', `/api/runs${workflowId === undefined ? '' : `?workflowId=${workflowId}`}`),
   run: (id: number) => json<Run>('GET', `/api/runs/${id}`),

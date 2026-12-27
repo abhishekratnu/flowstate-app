@@ -65,6 +65,9 @@ export function RunPage() {
           <button className="primary" disabled={replaying} onClick={() => void replay()}><RotateCcw size={15} /> Try again from the failed step</button>
         )}
       </header>
+      {run.run.status === 'paused' && (
+        <Notice>This run goes on by itself once its connection works again. <Link to="/connections">Reconnect</Link></Notice>
+      )}
       {problem && <Notice onClose={() => setError(null)}>{problem}</Notice>}
       <div className="editor-body no-palette">
         <div className="canvas">

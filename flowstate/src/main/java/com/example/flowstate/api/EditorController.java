@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.flowstate.connection.Connections;
 import com.example.flowstate.connector.Connector;
 import com.example.flowstate.engine.Step;
 import com.example.flowstate.engine.StepInfo;
@@ -49,8 +50,10 @@ class EditorController {
 	/**
 	 * @param webhookSecrets by connector, names of the environment variables meant for signing its webhooks
 	 * @param secrets names usable as {@code secret.NAME}
+	 * @param connections their names
 	 */
-	record Catalog(List<StepType> steps, Map<String, List<String>> webhookSecrets, List<String> secrets) {
+	record Catalog(List<StepType> steps, Map<String, List<String>> webhookSecrets, List<String> secrets,
+			List<String> connections) {
 	}
 
 	/** @param body null if there is no sample yet */
@@ -82,12 +85,14 @@ class EditorController {
 	private final Samples samples;
 	private final StepRunner runner;
 	private final EventIntake intake;
+	private final Connections accounts;
 	private final JsonMapper json;
 	private final Clock clock;
 
 	EditorController(List<Step> steps, List<Connector> connectors, ConfigurableEnvironment environment,
 			WorkflowService workflows, Validator validator, Samples samples, StepRunner runner, EventIntake intake,
-			JsonMapper json, Clock clock) {
+			Connections accounts, JsonMapper json, Clock clock) {
+		this.accounts = accounts;
 		this.json = json;
 		this.clock = clock;
 		this.steps = steps;
@@ -126,7 +131,8 @@ class EditorController {
 		var types = steps.stream()
 				.map(step -> new StepType(step.type(), step.allowsSecrets(), step.info()))
 				.toList();
-		return new Catalog(types, webhookSecrets, secrets);
+		return new Catalog(types, webhookSecrets, secrets,
+				accounts.all().stream().map(Connections.View::name).toList());
 	}
 
 	private boolean canSign(Connector connector, String variable) {

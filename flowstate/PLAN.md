@@ -29,8 +29,8 @@ update the README, commit. Large milestones may take more than one session.
 | 6 | Visual editor | Done |
 | 7 | Branching, merging, loops | Done |
 | 8 | Schedule and manual triggers, templates | Done |
-| 9 | Connections: OAuth2 and API keys | Next |
-| 10 | Deployment and hardening | |
+| 9 | Connections: OAuth2 and API keys | Done |
+| 10 | Deployment and hardening | Next |
 | 11 | First real app, polling triggers | |
 | 12 | More apps | |
 

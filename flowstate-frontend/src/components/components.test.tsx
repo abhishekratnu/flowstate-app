@@ -11,10 +11,11 @@ const catalog: Catalog = {
     type: 'http', allowsSecrets: true,
     info: { label: 'HTTP request', description: '', freeForm: false, fields: [
       { name: 'url', label: 'URL', kind: 'TEXT', required: true, help: '', placeholder: '', options: [] },
+      { name: 'connection', label: 'Connection', kind: 'CONNECTION', required: false, help: '', placeholder: '', options: [] },
       { name: 'method', label: 'Method', kind: 'CHOICE', required: false, help: '', placeholder: '', options: ['GET'] },
     ] },
   }],
-  webhookSecrets: {}, secrets: ['CRM'],
+  webhookSecrets: {}, secrets: ['CRM'], connections: ['shop', 'bank'],
 }
 
 function Panel({ seen, rename = vi.fn() }: { seen: (config: Config) => void; rename?: (id: string) => void }) {
@@ -37,6 +38,15 @@ test('picking data inserts its expression at the cursor', async () => {
   await user.click(screen.getByRole('button', { name: 'Open order' }))
   await user.click(screen.getByRole('button', { name: 'odd key' }))
   expect(seen).toHaveBeenLastCalledWith({ url: "https://a.example/{{steps.first.who}}{{trigger.body.order['odd key']}}" })
+})
+
+test('a step can be given a connection, and rid of it', async () => {
+  const seen = vi.fn()
+  render(<Panel seen={seen} />)
+  await userEvent.selectOptions(screen.getByLabelText(/^Connection/), 'bank')
+  expect(seen).toHaveBeenLastCalledWith({ url: 'https://a.example/', connection: 'bank' })
+  await userEvent.selectOptions(screen.getByLabelText(/^Connection/), 'None')
+  expect(seen).toHaveBeenLastCalledWith({ url: 'https://a.example/' })
 })
 
 test('an emptied setting is taken out', async () => {

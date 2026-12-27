@@ -30,7 +30,9 @@ public record StepInfo(String label, String description, List<Field> fields, boo
 		/** Text, or data written as JSON. */
 		VALUE,
 		/** A list of texts. */
-		LIST
+		LIST,
+		/** The name of one of the owner's connections. */
+		CONNECTION
 	}
 
 	public record Field(String name, String label, Kind kind, boolean required, String help, String placeholder,

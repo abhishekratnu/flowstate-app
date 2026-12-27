@@ -85,6 +85,11 @@ input.code, textarea.code { font-family: var(--mono); font-size: 13px; }
 .choice > span:last-child { display: flex; flex-direction: column; }
 .blanks { display: flex; flex-direction: column; gap: 16px; max-width: 560px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .blanks .field + .field { margin-top: 0; }
+.list-main .muted { display: block; font-weight: 400; }
+.page .notice.good { background: var(--surface); color: var(--good); }
+.add-connection { display: flex; flex-direction: column; gap: 12px; }
+.list + .add-connection { margin-top: 32px; }
+.wrong-text code + code { margin-left: 8px; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); font-variant-numeric: tabular-nums; }
 th, td { padding: 10px 16px; text-align: left; border-bottom: 1px solid var(--line); }
@@ -93,9 +98,9 @@ th { color: var(--muted); font-weight: 550; font-size: 13px; }
 /* status */
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 550; color: var(--muted); white-space: nowrap; }
 .status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.status.succeeded { color: var(--good); }
+.status.succeeded, .status.connected { color: var(--good); }
 .status.parked, .status.failed { color: var(--bad); }
-.status.waiting, .status.retrying { color: var(--wait); }
+.status.waiting, .status.retrying, .status.paused, .status.reconnect_needed { color: var(--wait); }
 .status.running, .status.queued { color: var(--accent); }
 
 /* editor */
@@ -174,7 +179,7 @@ summary { cursor: pointer; }
 .node.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .node.wrong, .node.failed { border-color: var(--bad); }
 .node.succeeded { border-color: var(--good); }
-.node.waiting { border-color: var(--wait); }
+.node.waiting, .node.paused { border-color: var(--wait); }
 .node.skipped { opacity: 0.6; }
 .node-alert { flex: none; color: var(--bad); }
 .node > .status { position: absolute; right: 10px; top: 100%; margin-top: 4px; font-size: 12px; }
@@ -205,6 +210,10 @@ summary { cursor: pointer; }
   .editor .topbar .row { margin-left: 0; flex-wrap: wrap; }
   .menu-items { right: auto; left: 0; }
   .list li { flex-wrap: wrap; }
+  .list-main { flex-basis: 200px; }
+  .topbar { flex-wrap: wrap; row-gap: 4px; }
+  .topbar nav { order: 1; flex-basis: 100%; margin-left: -8px; }
+  .topbar nav a { padding: 6px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before { animation: none !important; transition: none !important; }

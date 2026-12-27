@@ -10,12 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import com.example.flowstate.connection.ReconnectNeeded;
 import com.example.flowstate.workflow.Graph;
 import com.example.flowstate.workflow.WorkflowStore;
 
@@ -27,13 +29,21 @@ class Engine {
 
 	/** What should happen to the job. */
 	sealed interface Outcome {
+		/** Names of the connections that hold a step of the run. */
+		default Set<String> heldBy() {
+			return Set.of();
+		}
 	}
 
 	record Done() implements Outcome {
 	}
 
 	/** For a retry, or when a delay ends. */
-	record RunAgainAfter(Duration delay) implements Outcome {
+	record RunAgainAfter(Duration delay, Set<String> heldBy) implements Outcome {
+	}
+
+	/** Nothing can go on until a connection works again. */
+	record Pause(long runId, Set<String> heldBy) implements Outcome {
 	}
 
 	record Park(long runId) implements Outcome {
@@ -78,7 +88,10 @@ class Engine {
 		// anything still to come matters more than what has failed for good
 		if (walk.wakeIn != null) {
 			runs.setStatus(run.id(), walk.delaying ? "waiting" : "retrying");
-			return new RunAgainAfter(walk.wakeIn);
+			return new RunAgainAfter(walk.wakeIn, walk.heldBy);
+		}
+		if (!walk.heldBy.isEmpty()) {
+			return new Pause(run.id(), walk.heldBy);
 		}
 		if (walk.failed) {
 			return new Park(run.id());
@@ -108,6 +121,8 @@ class Engine {
 		private boolean delaying;
 		/** Whether a step has failed with no attempts left and no error path. */
 		private boolean failed;
+		/** Connections that steps are waiting for. */
+		private final Set<String> heldBy = new HashSet<>();
 
 		Walk(RunStore.Run run, byte[] body, Object event, Map<RunStore.StepKey, RunStore.Progress> progress) {
 			this.run = run;
@@ -239,6 +254,11 @@ class Engine {
 				// read back through JSON, so later steps see the same whether or not there was a pause
 				outputs.put(node.id(), json.readValue(json.writeValueAsString(result.output()), Object.class));
 				return result.stops() ? Exit.NONE : new Exit(true, result.port());
+			}
+			catch (ReconnectNeeded e) {
+				runs.stepPaused(run.id(), node.id(), item, e.getMessage(), e.connection());
+				heldBy.add(e.connection());
+				return null;
 			}
 			catch (Exception e) {
 				LOG.warn("run {}, {} failed on attempt {} of {}", run.id(), node.id(), attempt, maxAttempts, e);

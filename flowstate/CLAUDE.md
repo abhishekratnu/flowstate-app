@@ -59,7 +59,7 @@ One per session, tests first. Large ones may take more than one. Details are in 
 6. Visual editor (done)
 7. Branching, merging, loops (done)
 8. Schedule and manual triggers, templates (done)
-9. Connections: OAuth2 (against a local mock provider) and API keys
+9. Connections: OAuth2 (against a local mock provider) and API keys (done)
 10. Deployment and hardening
 11. First real app (not chosen yet), polling triggers
 12. More apps

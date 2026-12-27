@@ -7,6 +7,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { Shell } from './components/Shell'
+import { ConnectionsPage } from './pages/ConnectionsPage'
 import { EditorPage } from './pages/EditorPage'
 import { RunPage } from './pages/RunPage'
 import { RunsPage } from './pages/RunsPage'
@@ -20,6 +21,7 @@ const router = createBrowserRouter([
       { path: '/', element: <WorkflowsPage /> },
       { path: '/runs', element: <RunsPage /> },
       { path: '/templates', element: <TemplatesPage /> },
+      { path: '/connections', element: <ConnectionsPage /> },
     ],
   },
   { path: '/workflows/:id', element: <EditorPage /> },

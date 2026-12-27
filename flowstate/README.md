@@ -79,6 +79,30 @@ after the check, and each check that fails sends its own.
 
 A template is a file in `src/main/resources/templates`, with blanks written `[[name]]`.
 
+## Connections
+
+**Connections** holds your access to other apps, so that an `http` step can use it: choose one under
+**Connection** in the step (`connection: <name>` in YAML). Set `FLOWSTATE_ENCRYPTION_KEY` first
+(see `.env.example`); keys and tokens are stored encrypted with it.
+
+| Kind | How |
+|---|---|
+| API key | Paste the key and say which hosts it may be sent to, and in which header |
+| OAuth2 | Sign in at the app and allow access. No real app has a connector yet: that is milestone 11 |
+
+- A connection is only ever sent to its own hosts, over https (or within this machine). A step with
+  another host is refused.
+- An OAuth2 token is renewed by itself. If the app has withdrawn access, the connection shows **reconnect
+  needed** and runs that reach it **pause**, without using up attempts. After **Reconnect** they go on by
+  themselves.
+- An API key that is refused fails the step like any other error. Use **Replace key**, then replay the run.
+- Deleting a connection makes the steps that use it fail, paused ones included.
+- An app that you sign in to needs `FLOWSTATE_OAUTH_<APP>_CLIENT_ID` and `_CLIENT_SECRET`, and must know the
+  address `/oauth/callback/<app>` of this server.
+
+To see OAuth2 at work, `./mvnw spring-boot:test-run` starts the app with a mock provider and a throwaway
+database at http://localhost:8090. The login is in `src/test/java/com/example/flowstate/IntegrationTest.java`.
+
 ## API
 
 | Request | Does |
@@ -97,6 +121,11 @@ A template is a file in `src/main/resources/templates`, with blanks written `[[n
 | `POST /api/workflows/{id}/test-run` | Runs the saved workflow on the sample, even if it is off |
 | `POST /api/workflows/{id}/run` | Run now, for a scheduled or manual workflow |
 | `GET /api/templates`, `POST /api/templates/{id}` | Lists templates; creates a workflow from `{"name", "connector", "secretEnv", "values"}` |
+| `GET /api/connections` | Apps that can be connected, and connections (never their keys or tokens) |
+| `POST /api/connections` | Stores an API key: `{"app": "generic", "name", "key", "hosts", "header", "prefix"}` |
+| `PUT /api/connections/{id}/key` | Replaces the key: `{"key"}` |
+| `POST /api/connections/authorize` | Starts signing in, with `{"app", "name"}` or `{"id"}` to reconnect; gives the `url` to open |
+| `DELETE /api/connections/{id}` | Deletes it |
 | `GET /api/runs`, `/api/runs?workflowId=`, `/api/runs/{id}` | Run history |
 | `POST /api/runs/{id}/replay` | Continues a parked run |
 | `GET /api/csrf` | The token every change must send |
@@ -157,7 +186,7 @@ A step has a `type`, settings under `with`, and optionally an `id` for later ste
 | `log` | `message` (optional) | Writes a line to the application log |
 | `set` | any names and values | Outputs them |
 | `filter` | `when` | Ends the run successfully, without the later steps, unless `when` is true |
-| `http` | `url`, `method`, `headers`, `body` | Calls a web address and outputs `status` and `body` |
+| `http` | `url`, `method`, `connection`, `headers`, `body` | Calls a web address and outputs `status` and `body` |
 | `email` | `to`, `subject`, `body` | Sends a plain-text email |
 | `delay` | `for` (`30s`, `10m`, `2h`, `1d`; up to 30 days) | Waits without holding a worker |
 | `if` | `when` | Leaves by `true` or `false` |

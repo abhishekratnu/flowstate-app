@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.example.flowstate.connection.Accounts;
 import com.sun.net.httpserver.HttpServer;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -29,7 +30,7 @@ class HttpStepTest {
 	}
 
 	private final List<Received> received = new CopyOnWriteArrayList<>();
-	private final HttpStep step = new HttpStep(JsonMapper.builder().build(), Duration.ofSeconds(1), 1000);
+	private final HttpStep step = new HttpStep(JsonMapper.builder().build(), Duration.ofSeconds(1), 1000, Accounts.NONE);
 	private HttpServer server;
 	private String base;
 
