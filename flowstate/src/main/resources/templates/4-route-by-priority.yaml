@@ -1,0 +1,28 @@
+name: Route by priority
+description: Email the urgent events to yourself and send the rest to another system.
+blanks:
+  - name: to
+    label: Email urgent ones to
+  - name: url
+    label: Send the others to
+workflow:
+  steps:
+    - id: route
+      type: switch
+      with:
+        value: "{{default(trigger.body.priority, 'normal')}}"
+        cases: [high]
+    - id: urgent
+      type: email
+      with:
+        to: "[[to]]"
+        subject: A high-priority event
+        body: "{{trigger.body}}"
+    - id: rest
+      type: http
+      with:
+        url: "[[url]]"
+        body: "{{trigger.body}}"
+  edges:
+    - {from: route, to: urgent, port: high}
+    - {from: route, to: rest, port: default}

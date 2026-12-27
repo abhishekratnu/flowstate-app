@@ -56,9 +56,11 @@ public class WorkflowService {
 
 	private final WorkflowStore store;
 	private final Validator validator;
+	private final Schedules schedules;
 	private final SecureRandom random = new SecureRandom();
 
-	WorkflowService(WorkflowStore store, Validator validator) {
+	WorkflowService(WorkflowStore store, Validator validator, Schedules schedules) {
+		this.schedules = schedules;
 		this.store = store;
 		this.validator = validator;
 	}
@@ -88,7 +90,7 @@ public class WorkflowService {
 		catch (DuplicateKeyException e) {
 			throw new Conflict("another workflow is already called " + draft.name());
 		}
-		return get(id);
+		return scheduled(get(id));
 	}
 
 	/** Switching on checks again: the environment may have changed since the last save. */
@@ -99,7 +101,7 @@ public class WorkflowService {
 			checked(WorkflowDraft.of(workflow));
 		}
 		store.setEnabled(id, enabled);
-		return get(id);
+		return scheduled(get(id));
 	}
 
 	/** For a test run: it may be switched off, but must be free of problems. */
@@ -140,7 +142,7 @@ public class WorkflowService {
 			// what it does on failure is set below, once every workflow in the file exists
 			var draft = entry.toDraft();
 			var updated = update(existing.id(), existing.version(), new WorkflowDraft(draft.name(), draft.connector(),
-					draft.secretEnv(), draft.nodes(), draft.edges(), existing.onFailure()));
+					draft.secretEnv(), draft.nodes(), draft.edges(), existing.onFailure(), draft.trigger()));
 			return entry.enabled() == null ? updated : setEnabled(updated.id(), entry.enabled());
 		}).toList();
 		entries.forEach(this::linkFailureWorkflow);
@@ -175,7 +177,7 @@ public class WorkflowService {
 		}
 		if (!Objects.equals(workflow.onFailure(), target.id())) {
 			store.update(workflow.id(), workflow.version(), new WorkflowStore.Definition(workflow.name(),
-					workflow.connector(), workflow.secretEnv(), workflow.graph(), target.id()));
+					workflow.connector(), workflow.secretEnv(), workflow.graph(), target.id(), workflow.trigger()));
 		}
 	}
 
@@ -196,12 +198,18 @@ public class WorkflowService {
 
 	private Workflow insert(WorkflowStore.Definition definition, String hookId, boolean enabled) {
 		try {
-			return get(store.insert(hookId, enabled, definition));
+			return scheduled(get(store.insert(hookId, enabled, definition)));
 		}
 		catch (DuplicateKeyException e) {
 			// the message must not repeat the hook ID
 			throw new Conflict("the name or hook-id of '" + definition.name() + "' is already used by another workflow");
 		}
+	}
+
+	/** Every change to a workflow goes through here, so that its next time to run follows. */
+	private Workflow scheduled(Workflow workflow) {
+		schedules.follow(workflow);
+		return workflow;
 	}
 
 	private String hookIdOf(WorkflowFile.Entry entry) {
@@ -234,7 +242,7 @@ public class WorkflowService {
 			throw new Invalid(errors);
 		}
 		return new WorkflowStore.Definition(draft.name(), draft.connector(), draft.secretEnv(),
-				new Graph(draft.nodes(), draft.edges()), draft.onFailure());
+				new Graph(draft.nodes(), draft.edges()), draft.onFailure(), draft.trigger());
 	}
 
 	private List<Error> errorsIn(WorkflowDraft draft, Predicate<Validator.Problem> which) {

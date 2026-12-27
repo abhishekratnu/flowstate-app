@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.flowstate.workflow.Graph;
+import com.example.flowstate.workflow.Templates;
+import com.example.flowstate.workflow.Trigger;
 import com.example.flowstate.workflow.Validator;
 import com.example.flowstate.workflow.Workflow;
 import com.example.flowstate.workflow.WorkflowDraft;
@@ -28,31 +30,34 @@ import com.example.flowstate.workflow.WorkflowStore;
 @RequestMapping("/api")
 class WorkflowController {
 
-	record Summary(long id, String name, boolean enabled, int version, String hookPath) {
+	record Summary(long id, String name, boolean enabled, int version, String hookPath, String startedBy) {
 		static Summary of(Workflow w) {
-			return new Summary(w.id(), w.name(), w.enabled(), w.version(), "/hooks/" + w.hookId());
+			return new Summary(w.id(), w.name(), w.enabled(), w.version(), "/hooks/" + w.hookId(),
+					w.trigger().type());
 		}
 	}
 
 	/** @param problems what has to be put right before it can be switched on */
 	record Detail(long id, String name, boolean enabled, int version, String hookPath, String connector,
-			String secretEnv, List<Graph.Node> nodes, List<Graph.Edge> edges, Long onFailure,
+			String secretEnv, List<Graph.Node> nodes, List<Graph.Edge> edges, Long onFailure, Trigger trigger,
 			List<Validator.Problem> problems) {
 	}
 
 	/** The draft, and for a change the version it was made from. */
 	record Save(Integer version, String name, String connector, String secretEnv, List<Graph.Node> nodes,
-			List<Graph.Edge> edges, Long onFailure) {
+			List<Graph.Edge> edges, Long onFailure, Trigger trigger) {
 		WorkflowDraft draft() {
-			return new WorkflowDraft(name, connector, secretEnv, nodes, edges, onFailure);
+			return new WorkflowDraft(name, connector, secretEnv, nodes, edges, onFailure, trigger);
 		}
 	}
 
 	private final WorkflowService service;
 	private final WorkflowStore store;
 	private final Validator validator;
+	private final Templates templates;
 
-	WorkflowController(WorkflowService service, WorkflowStore store, Validator validator) {
+	WorkflowController(WorkflowService service, WorkflowStore store, Validator validator, Templates templates) {
+		this.templates = templates;
 		this.service = service;
 		this.store = store;
 		this.validator = validator;
@@ -61,11 +66,29 @@ class WorkflowController {
 	private Detail detail(Workflow w) {
 		return new Detail(w.id(), w.name(), w.enabled(), w.version(), "/hooks/" + w.hookId(), w.connector(),
 				w.secretEnv(), w.graph().nodes(), w.graph().edges(), w.onFailure(),
-				validator.check(WorkflowDraft.of(w)));
+				w.trigger(), validator.check(WorkflowDraft.of(w)));
 	}
 
 	private String nameOf(long id) {
 		return store.find(id).map(Workflow::name).orElse(null);
+	}
+
+	record Use(String name, String connector, String secretEnv, Map<String, String> values) {
+	}
+
+	@GetMapping("/templates")
+	List<Templates.Template> templates() {
+		return templates.all();
+	}
+
+	/** A new workflow from a template, switched off like any other new one. */
+	@PostMapping(path = "/templates/{id}", consumes = "application/json")
+	@ResponseStatus(HttpStatus.CREATED)
+	Detail use(@PathVariable String id, @RequestBody String body) {
+		var use = ApiErrors.STRICT.readValue(body, Use.class);
+		var draft = templates.draft(id, use.name(), use.connector(), use.secretEnv(), use.values())
+				.orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND));
+		return detail(service.create(draft));
 	}
 
 	/** A script or page sends this token back in the named header with every change. */

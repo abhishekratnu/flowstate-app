@@ -49,7 +49,7 @@ public final class Template {
 			Map.entry("trim", 1), Map.entry("length", 1), Map.entry("json", 1), Map.entry("not", 1),
 			Map.entry("exists", 1), Map.entry("default", 2), Map.entry("join", 2), Map.entry("equals", 2),
 			Map.entry("greaterThan", 2), Map.entry("lessThan", 2), Map.entry("contains", 2), Map.entry("and", 2),
-			Map.entry("or", 2));
+			Map.entry("or", 2), Map.entry("lines", 2));
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -149,7 +149,11 @@ public final class Template {
 		if (value == null) {
 			throw new Missing(path);
 		}
-		for (var part : path.subList(1, path.size())) {
+		return follow(path, path.subList(1, path.size()), value);
+	}
+
+	private static Object follow(List<String> path, List<String> parts, Object value) {
+		for (var part : parts) {
 			if (value instanceof Map<?, ?> map && map.containsKey(part)) {
 				value = map.get(part);
 			}
@@ -198,6 +202,15 @@ public final class Template {
 					case "lessThan" -> number(a).compareTo(number(b)) < 0;
 					case "contains" -> a instanceof Collection<?> list
 							? list.stream().anyMatch(item -> same(item, b)) : asText(a).contains(asText(b));
+					case "lines" -> {
+						if (!(a instanceof Collection<?> list)) {
+							throw new IllegalArgumentException("lines needs a list");
+						}
+						var path = List.of(asText(b).split("\\."));
+						yield list.stream()
+								.map(item -> asText(follow(path, path, item)))
+								.collect(Collectors.joining("\n"));
+					}
 					case "join" -> {
 						if (!(a instanceof Collection<?> list)) {
 							throw new IllegalArgumentException("join needs a list");

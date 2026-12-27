@@ -20,7 +20,7 @@ public class WorkflowStore {
 	}
 
 	/** What a version holds. */
-	record Definition(String name, String connector, String secretEnv, Graph graph, Long onFailure) {
+	record Definition(String name, String connector, String secretEnv, Graph graph, Long onFailure, Trigger trigger) {
 	}
 
 	private static final String SELECT = """
@@ -146,6 +146,7 @@ public class WorkflowStore {
 	private Workflow workflow(ResultSet row, int n) throws SQLException {
 		var definition = json.readValue(row.getString("definition"), Definition.class);
 		return new Workflow(row.getLong("id"), row.getString("name"), row.getString("hook_id"), definition.connector(),
-				definition.secretEnv(), row.getBoolean("enabled"), row.getInt("version"), definition.graph(), definition.onFailure());
+				definition.secretEnv(), row.getBoolean("enabled"), row.getInt("version"), definition.graph(), definition.onFailure(),
+				definition.trigger());
 	}
 }

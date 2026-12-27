@@ -1,0 +1,20 @@
+name: Forward and reshape a webhook
+description: Take the fields you need from an event and send them on in your own shape.
+blanks:
+  - name: url
+    label: Where to send it
+    help: The full address, starting with https://.
+workflow:
+  steps:
+    - id: reshape
+      type: set
+      with:
+        name: "{{default(trigger.body.name, 'unknown')}}"
+        email: "{{default(trigger.body.email, '')}}"
+    - id: forward
+      type: http
+      with:
+        url: "[[url]]"
+        body:
+          name: "{{steps.reshape.name}}"
+          email: "{{steps.reshape.email}}"

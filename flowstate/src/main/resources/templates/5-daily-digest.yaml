@@ -1,0 +1,43 @@
+name: Daily digest
+description: Read a list from an API on a schedule and email it as one message.
+blanks:
+  - name: url
+    label: Address of the list
+    help: It must answer with a JSON list of at most 100 objects.
+  - name: field
+    label: Field to show for each item
+    initial: title
+  - name: to
+    label: Email it to
+  - name: cron
+    label: When
+    initial: "0 9 * * *"
+    help: Minute, hour, day of month, month, day of week. This is every day at 09:00.
+  - name: timeZone
+    label: Time zone
+    kind: timezone
+workflow:
+  trigger: {type: schedule, cron: "[[cron]]", time-zone: "[[timeZone]]"}
+  steps:
+    - id: fetch
+      type: http
+      with:
+        url: "[[url]]"
+    - id: items
+      type: loop
+      with:
+        over: "{{steps.fetch.body}}"
+    - id: line
+      type: set
+      with:
+        text: "- {{loop.item.[[field]]}}"
+    - id: send
+      type: email
+      with:
+        to: "[[to]]"
+        subject: "Digest for {{trigger.body.date}}"
+        body: "{{length(steps.items.results)}} items\n\n{{lines(steps.items.results, 'line.text')}}"
+  edges:
+    - {from: fetch, to: items}
+    - {from: items, to: line, port: each}
+    - {from: items, to: send}

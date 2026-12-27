@@ -3,13 +3,14 @@ import {
   type Edge as FlowEdge, type Node as FlowNode, type NodeProps, type ReactFlowProps,
 } from '@xyflow/react'
 import {
-  Clock, Filter, GitBranch, GitMerge, Globe, Mail, Puzzle, Repeat, ScrollText, Split, TextCursorInput,
-  TriangleAlert, Webhook, type LucideIcon,
+  CalendarClock, Clock, Filter, GitBranch, GitMerge, Globe, Mail, MousePointerClick, Play, Puzzle, Repeat, ScrollText,
+  Split, TextCursorInput, TriangleAlert, Webhook, type LucideIcon,
 } from 'lucide-react'
 import { createContext, Fragment, memo, useContext, useEffect } from 'react'
 import { toText } from '../lib/expressions'
 import { exitsOf, roots, ROW } from '../lib/graph'
-import type { Catalog, Config, Edge, Problem, RunStatus, RunStep, Step } from '../lib/types'
+import { TRIGGERS } from '../lib/triggers'
+import type { Catalog, Config, Edge, Problem, RunStatus, RunStep, Step, TriggerType } from '../lib/types'
 import { Status } from './bits'
 
 /** Not a legal step id, so it cannot clash with one. */
@@ -24,6 +25,8 @@ export interface CanvasInfo {
   catalog: Catalog
   problems: Problem[]
   run: { status: RunStatus; steps: RunStep[] } | null
+  /** absent where it is not known, as for a past run */
+  trigger?: TriggerType
 }
 
 export const CanvasContext = createContext<CanvasInfo | null>(null)
@@ -92,13 +95,21 @@ const StepNode = memo(function StepNode({ id, data, selected }: NodeProps<StepFl
   )
 })
 
+const TRIGGER_ICONS: Record<TriggerType, LucideIcon> = { webhook: Webhook, schedule: CalendarClock, manual: MousePointerClick }
+
+export function TriggerIcon({ type }: { type?: TriggerType }) {
+  const Icon = type ? TRIGGER_ICONS[type] : Play
+  return <Icon size={17} aria-hidden />
+}
+
 const TriggerNode = memo(function TriggerNode({ selected }: NodeProps<TriggerFlowNode>) {
+  const type = useContext(CanvasContext)!.trigger
   return (
     <div className={`node trigger ${selected ? 'selected' : ''}`}>
-      <span className="tile"><Webhook size={17} aria-hidden /></span>
+      <span className="tile"><TriggerIcon type={type} /></span>
       <div className="node-text">
-        <strong>Webhook</strong>
-        <div className="node-summary">Starts when an event arrives</div>
+        <strong>{type ? TRIGGERS[type].label : 'Trigger'}</strong>
+        <div className="node-summary">{type ? TRIGGERS[type].summary : 'What started the run'}</div>
       </div>
       <Handle type="source" position={Position.Bottom} isConnectable={false} />
     </div>

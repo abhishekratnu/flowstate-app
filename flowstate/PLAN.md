@@ -28,8 +28,8 @@ update the README, commit. Large milestones may take more than one session.
 | 5 | Workflows in the database, REST API | Done |
 | 6 | Visual editor | Done |
 | 7 | Branching, merging, loops | Done |
-| 8 | Schedule and manual triggers, templates | Next |
-| 9 | Connections: OAuth2 and API keys | |
+| 8 | Schedule and manual triggers, templates | Done |
+| 9 | Connections: OAuth2 and API keys | Next |
 | 10 | Deployment and hardening | |
 | 11 | First real app, polling triggers | |
 | 12 | More apps | |

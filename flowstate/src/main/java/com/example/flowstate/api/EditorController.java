@@ -1,6 +1,7 @@
 package com.example.flowstate.api;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,8 +32,11 @@ import com.example.flowstate.webhook.EventIntake;
 import com.example.flowstate.webhook.Samples;
 import com.example.flowstate.workflow.Graph;
 import com.example.flowstate.workflow.Validator;
+import com.example.flowstate.workflow.Workflow;
 import com.example.flowstate.workflow.WorkflowDraft;
 import com.example.flowstate.workflow.WorkflowService;
+
+import tools.jackson.databind.json.JsonMapper;
 
 /** What the visual editor needs beyond loading and saving. */
 @RestController
@@ -78,9 +82,14 @@ class EditorController {
 	private final Samples samples;
 	private final StepRunner runner;
 	private final EventIntake intake;
+	private final JsonMapper json;
+	private final Clock clock;
 
 	EditorController(List<Step> steps, List<Connector> connectors, ConfigurableEnvironment environment,
-			WorkflowService workflows, Validator validator, Samples samples, StepRunner runner, EventIntake intake) {
+			WorkflowService workflows, Validator validator, Samples samples, StepRunner runner, EventIntake intake,
+			JsonMapper json, Clock clock) {
+		this.json = json;
+		this.clock = clock;
 		this.steps = steps;
 		this.connectors = connectors;
 		this.environment = environment;
@@ -223,8 +232,29 @@ class EditorController {
 	@ResponseStatus(HttpStatus.CREATED)
 	Map<String, Long> testRun(@PathVariable long id) {
 		var workflow = workflows.getRunnable(id);
-		var body = samples.find(id).map(Samples.Sample::body).orElse(new byte[0]);
-		var runId = intake.accept(workflow, "test-run." + UUID.randomUUID(), body).orElseThrow();
+		// only a webhook has events to take a sample of: the others say when they ran
+		var body = workflow.trigger().isWebhook() ? samples.find(id).map(Samples.Sample::body).orElse(new byte[0])
+				: fired(workflow);
+		return start(workflow, "test-run.", body);
+	}
+
+	/** For a workflow that is not waiting on anyone else: start it, switched on or not. */
+	@PostMapping("/workflows/{id}/run")
+	@ResponseStatus(HttpStatus.CREATED)
+	Map<String, Long> runNow(@PathVariable long id) {
+		var workflow = workflows.getRunnable(id);
+		if (workflow.trigger().isWebhook()) {
+			throw new IllegalArgumentException("a webhook workflow is started by its events; use a test run");
+		}
+		return start(workflow, "manual.", fired(workflow));
+	}
+
+	private byte[] fired(Workflow workflow) {
+		return json.writeValueAsBytes(workflow.trigger().event(clock.instant()));
+	}
+
+	private Map<String, Long> start(Workflow workflow, String prefix, byte[] body) {
+		var runId = intake.accept(workflow, prefix + UUID.randomUUID(), body).orElseThrow();
 		return Map.of("runId", runId);
 	}
 

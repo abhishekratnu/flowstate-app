@@ -154,6 +154,22 @@ public class Validator {
 	}
 
 	private void checkTrigger(WorkflowDraft draft, List<Problem> problems) {
+		var trigger = draft.trigger();
+		if (!trigger.isKnown()) {
+			problems.add(new Problem(null, "unknown trigger " + trigger.type(), true));
+			return;
+		}
+		if (trigger.isSchedule()) {
+			try {
+				trigger.check();
+			}
+			catch (IllegalArgumentException e) {
+				problems.add(new Problem(null, e.getMessage(), false));
+			}
+		}
+		if (!trigger.isWebhook()) {
+			return;
+		}
 		var connector = connectors.get(draft.connector());
 		if (connector == null) {
 			problems.add(new Problem(null, "unknown connector " + draft.connector(), false));

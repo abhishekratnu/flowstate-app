@@ -5,16 +5,25 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * A stored workflow at its current version: one webhook trigger and the graph of steps after it.
+ * A stored workflow at its current version: one trigger and the graph of steps after it.
  *
  * @param onFailure the workflow to start when a run of this one is parked, or null
  */
 public record Workflow(long id, String name, String hookId, String connector, String secretEnv, boolean enabled,
-		int version, Graph graph, Long onFailure) {
+		int version, Graph graph, Long onFailure, Trigger trigger) {
+
+	public Workflow {
+		trigger = trigger == null ? Trigger.WEBHOOK : trigger;
+	}
+
+	public Workflow(long id, String name, String hookId, String connector, String secretEnv, boolean enabled,
+			int version, Graph graph, Long onFailure) {
+		this(id, name, hookId, connector, secretEnv, enabled, version, graph, onFailure, null);
+	}
 
 	public Workflow(long id, String name, String hookId, String connector, String secretEnv, boolean enabled,
 			int version, Graph graph) {
-		this(id, name, hookId, connector, secretEnv, enabled, version, graph, null);
+		this(id, name, hookId, connector, secretEnv, enabled, version, graph, null, null);
 	}
 
 	/**

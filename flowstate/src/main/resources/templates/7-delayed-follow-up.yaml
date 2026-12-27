@@ -1,0 +1,25 @@
+name: Delayed follow-up
+description: Wait after an event, then email the person in it.
+blanks:
+  - name: wait
+    label: Wait for
+    initial: 1d
+    help: A time such as 10m, 2h or 3d, up to 30 days.
+  - name: subject
+    label: Subject
+    initial: Just checking in
+  - name: message
+    label: Message
+    initial: "Thanks again. Is there anything we can help with?"
+workflow:
+  steps:
+    - id: wait
+      type: delay
+      with:
+        for: "[[wait]]"
+    - id: follow_up
+      type: email
+      with:
+        to: "{{trigger.body.email}}"
+        subject: "[[subject]]"
+        body: "[[message]]"

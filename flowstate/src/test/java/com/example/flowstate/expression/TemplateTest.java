@@ -1,5 +1,6 @@
 package com.example.flowstate.expression;
 
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -77,5 +78,17 @@ class TemplateTest {
 
 	private static Object render(String template) {
 		return Template.parse(template).render(DATA::get);
+	}
+
+	@Test
+	void linesPutsOneFieldOfEachItemOnItsOwnLine() {
+		var data = Map.<String, Object>of("steps",
+				Map.of("list", List.of(Map.of("line", Map.of("text", "a")), Map.of("line", Map.of("text", 2)))));
+
+		assertThat(Template.parse("{{lines(steps.list, 'line.text')}}").render(data::get)).isEqualTo("a\n2");
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> Template.parse("{{lines(steps.list, 'line.nope')}}").render(data::get));
+		assertThatIllegalArgumentException()
+				.isThrownBy(() -> Template.parse("{{lines(steps, 'a')}}").render(data::get));
 	}
 }

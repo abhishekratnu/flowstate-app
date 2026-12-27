@@ -24,6 +24,7 @@ const workflow = (draft: Partial<Draft> = {}): Workflow => ({
 })
 
 const save = vi.spyOn(api, 'save')
+const runNow = vi.spyOn(api, 'runNow')
 
 function open(initial: Workflow) {
   const router = createMemoryRouter([{
@@ -109,4 +110,31 @@ test('renaming a switch case keeps its arrow', async () => {
 
   expect(save.mock.calls[0]![2].nodes[0]!.config).toEqual({ cases: ['ab'] })
   expect(save.mock.calls[0]![2].edges).toEqual([{ from: 'sw', to: 'next', port: 'ab' }])
+})
+
+test('a workflow can be set to run on a schedule, without a secret or sample', async () => {
+  open(workflow())
+  await userEvent.selectOptions(screen.getByLabelText('Starts'), 'schedule')
+  expect(screen.queryByLabelText('Signing secret')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Listen for an event' })).not.toBeInTheDocument()
+
+  await userEvent.clear(screen.getByLabelText('When'))
+  await userEvent.type(screen.getByLabelText('When'), '30 8 * * *')
+  await userEvent.clear(screen.getByLabelText('Time zone'))
+  await userEvent.type(screen.getByLabelText('Time zone'), 'Asia/Kolkata')
+  await userEvent.click(palette('Log'))
+  await pressSave()
+
+  expect(save.mock.calls[0]![2].trigger).toEqual({ type: 'schedule', cron: '30 8 * * *', timeZone: 'Asia/Kolkata' })
+})
+
+test('a manual workflow is run with Run now', async () => {
+  runNow.mockRejectedValue(new ApiError(400, [{ node: null, message: 'not ready' }]))
+  open(workflow({ trigger: { type: 'manual' }, nodes: [step('a')] }))
+  expect(screen.queryByRole('button', { name: 'Test run' })).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Run now' }))
+
+  expect(runNow).toHaveBeenCalledWith(1)
+  expect(await screen.findAllByText('not ready')).not.toHaveLength(0)
 })

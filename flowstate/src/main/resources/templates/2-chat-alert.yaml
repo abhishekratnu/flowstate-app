@@ -1,0 +1,22 @@
+name: Chat alert
+description: Post a message to a chat room through its incoming webhook address.
+blanks:
+  - name: url
+    label: Incoming webhook address
+    help: From your chat app. It is saved in the workflow and appears in exports, so treat those as private.
+  - name: message
+    label: Message
+    initial: "New event: {{trigger.body}}"
+    help: May use data from the event.
+workflow:
+  steps:
+    - id: message
+      type: set
+      with:
+        text: "[[message]]"
+    - id: post
+      type: http
+      with:
+        url: "[[url]]"
+        body:
+          text: "{{steps.message.text}}"

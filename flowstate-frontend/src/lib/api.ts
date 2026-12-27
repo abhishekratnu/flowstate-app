@@ -1,5 +1,5 @@
 import type {
-  Catalog, Draft, Problem, Run, RunSummary, Sample, Step, Edge, Summary, TestResult, Version, Workflow,
+  Catalog, Draft, Problem, Run, RunSummary, Sample, Step, Edge, Summary, Template, TestResult, Version, Workflow,
 } from './types'
 
 export class ApiError extends Error {
@@ -86,6 +86,12 @@ export const api = {
   testStep: (test: { nodes: Step[]; edges: Edge[]; name: string; node: string; body: string; outputs: Record<string, unknown> }) =>
     json<TestResult>('POST', '/api/test-step', test),
   testRun: (id: number) => json<{ runId: number }>('POST', `/api/workflows/${id}/test-run`),
+
+  runNow: (id: number) => json<{ runId: number }>('POST', `/api/workflows/${id}/run`),
+
+  templates: () => json<Template[]>('GET', '/api/templates'),
+  useTemplate: (id: string, filled: { name: string; connector: string | null; secretEnv: string | null; values: Record<string, string> }) =>
+    json<Workflow>('POST', `/api/templates/${id}`, filled),
 
   runs: (workflowId?: number) => json<RunSummary[]>('GET', `/api/runs${workflowId === undefined ? '' : `?workflowId=${workflowId}`}`),
   run: (id: number) => json<Run>('GET', `/api/runs/${id}`),

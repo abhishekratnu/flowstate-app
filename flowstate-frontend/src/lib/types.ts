@@ -16,6 +16,15 @@ export interface Edge {
   port?: string | null
 }
 
+/** What starts a workflow. A cron and time zone are for schedules. */
+export interface Trigger {
+  type: TriggerType
+  cron?: string | null
+  timeZone?: string | null
+}
+
+export type TriggerType = 'webhook' | 'schedule' | 'manual'
+
 /** The part of a workflow that is edited and saved. */
 export interface Draft {
   name: string
@@ -25,6 +34,8 @@ export interface Draft {
   edges: Edge[]
   /** the workflow started when a run of this one is parked */
   onFailure?: number | null
+  /** absent means a webhook */
+  trigger?: Trigger
 }
 
 export interface Problem {
@@ -38,9 +49,10 @@ export interface Summary {
   enabled: boolean
   version: number
   hookPath: string
+  startedBy: TriggerType
 }
 
-export interface Workflow extends Summary, Draft {
+export interface Workflow extends Omit<Summary, 'startedBy'>, Draft {
   problems: Problem[]
 }
 
@@ -121,4 +133,20 @@ export interface Run {
   edges: Edge[]
   steps: RunStep[]
   body: string
+}
+
+export interface Blank {
+  name: string
+  label: string
+  kind: 'text' | 'timezone'
+  initial: string
+  help: string
+}
+
+export interface Template {
+  id: string
+  name: string
+  description: string
+  trigger: TriggerType
+  blanks: Blank[]
 }

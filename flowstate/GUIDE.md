@@ -3,7 +3,7 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 7 are built.** 199 server tests and 49 browser-side tests passed on
+Current state: **milestones 1 to 8 are built.** 221 server tests and 52 browser-side tests passed on
 2026-12-27.
 
 ---
@@ -72,7 +72,8 @@ pages). All Java code is under `src/main/java/com/example/flowstate/`.
 | `webhook/` | Receiving and storing events |
 | `connector/` | The contract every app plug-in follows |
 | `connectors/` | The plug-ins, one folder per app |
-| `workflow/` | Stored workflows, validation, YAML, and the step graph |
+| `workflow/` | Stored workflows, triggers, templates, validation, YAML, and the step graph |
+| `schedule/` | Starting workflows when their time comes |
 | `api/` | The REST API, and the address of each page |
 | `expression/` | The `{{...}}` language |
 | `engine/` | The worker, retries and replay |
@@ -581,13 +582,70 @@ are marked so they never start another one: two workflows naming each other woul
 
 ---
 
-## 10. Testing
+## 10. Milestone 8: schedules, Run now and templates
+
+**Logic:** until now only an outside system could start anything. Much useful work starts from the clock
+("every morning") or from you ("now"). And a blank canvas is a slow way to begin.
+
+### Three kinds of trigger
+
+[Trigger.java](src/main/java/com/example/flowstate/workflow/Trigger.java) says what starts a workflow:
+`webhook`, `schedule` or `manual`. Workflows saved earlier have none written, which means webhook. Only a
+webhook answers at its hook address.
+
+The engine didn't change. A schedule or **Run now** makes up an event saying when it fired, and hands it
+to the same intake as a webhook. So runs, retries, parking and replay work for all three.
+
+### Cron
+
+A schedule is written as five fields, the old Unix **cron** form: minute, hour, day of month, month, day
+of week. `*` means every. The time zone matters: "09:00" must stay 09:00 when the clocks change, so the
+next time is worked out on the local clock each time, not by adding 24 hours.
+
+### Knowing when to fire
+
+The `workflow_schedule` table (`V8`) holds one row per switched-on scheduled workflow, with `next_at`.
+Each second [ScheduleFirer.java](src/main/java/com/example/flowstate/schedule/ScheduleFirer.java) looks
+for rows whose time has come, and in **one transaction** stores the event, run and job and moves
+`next_at` on.
+
+| Problem | Defence |
+|---|---|
+| Crash between starting a run and moving on | One transaction: both happen or neither |
+| Two checks see the same row | `for update skip locked`: the second passes it by |
+| The server was off for three days | One run, then on to the next future time |
+| Renaming a workflow just before it is due | `next_at` is only recalculated if the schedule or zone changed |
+
+Because the time is kept in the database and not in memory, a restart forgets nothing.
+
+### Templates
+
+A template is a YAML file in [templates/](src/main/resources/templates) holding a workflow with blanks:
+
+```yaml
+url: "[[url]]"
+```
+
+`[[name]]` is filled in **once**, when the workflow is made. `{{...}}` is read at every run. The file is
+read first and the values put in afterwards, so a value containing quotes or new lines can't change the
+workflow's shape. [Templates.java](src/main/java/com/example/flowstate/workflow/Templates.java) does this,
+and the result is an ordinary workflow, switched off, that you can edit.
+
+The daily digest needed one new function: `lines(list, 'field')` puts one field of each item on its own
+line, turning a loop's results into the body of an email.
+
+**A limit to understand:** the uptime check is built from ordinary steps, so a failing address is retried
+for about 71 minutes before the error path sends the email. It isn't a quick alarm.
+
+---
+
+## 11. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
 happen. There were 22 tests after milestone 1, 73 after milestone 2, 93 after milestone 3, 166 after
 milestone 4, 177 after milestone 5 (some file-reading tests were replaced) and 184 after milestone 6,
 plus 43 for the browser side. Milestone 7
-brought them to 199 and 49. Those use a simulated browser, so they check behaviour, not looks.
+brought them to 199 and 49, and milestone 8 to 221 and 52. Those use a simulated browser, so they check behaviour, not looks.
 They cover forged signatures, oversized bodies, duplicates, rollback, retries, parking, replay,
 expressions and each step. The `http` tests run against a small local web server, and the email
 tests use a stand-in that records instead of sending.
@@ -602,7 +660,7 @@ milestone 5 it included upgrading a database that the milestone 4 app had writte
 
 ---
 
-## 11. Try it
+## 12. Try it
 
 1. Create `.env` as described in [README.md](README.md), start the app, open http://localhost:8080 and
    log in.
@@ -629,11 +687,11 @@ only, and you get `401`.
 
 ---
 
-## 12. Not built yet
+## 13. Not built yet
 
-- Schedules, a "Run now" button and templates: milestone 8, next.
+- Connections with OAuth2 or API keys: milestone 9, next.
 - Loops inside loops.
-- Connecting real apps with OAuth: milestones 9 and 11. The OAuth library is installed but unused.
+- Real app connectors: milestone 11. The OAuth library is installed but unused.
 - Slack allows one event URL per app, while there is one hook per workflow. Not handled yet.
 
 The full list is in [PLAN.md](PLAN.md).
@@ -649,3 +707,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Milestone 5: workflows and versions in the database, REST API, YAML import and export |
 | 2026-12-27 | Milestone 6: visual editor in `flowstate-frontend`, sample events, step tests, test runs, unfinished drafts |
 | 2026-12-27 | Milestone 7: `if`, `switch`, `loop`, `merge`, independent branches, error paths, failure workflows |
+| 2026-12-27 | Milestone 8: schedule and manual triggers, Run now, seven templates, `lines` function |

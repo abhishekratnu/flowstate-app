@@ -1,0 +1,30 @@
+name: Form submission to email and API
+description: When a form is sent, email yourself and pass the entry to another system.
+blanks:
+  - name: to
+    label: Email it to
+  - name: url
+    label: Also send it to
+    help: The full address of the other system.
+workflow:
+  steps:
+    - id: form
+      type: set
+      with:
+        name: "{{default(trigger.body.name, 'unknown')}}"
+        email: "{{default(trigger.body.email, '')}}"
+        message: "{{default(trigger.body.message, '')}}"
+    - id: notify
+      type: email
+      with:
+        to: "[[to]]"
+        subject: New form submission
+        body: "From {{steps.form.name}} {{steps.form.email}}\n\n{{steps.form.message}}"
+    - id: pass_on
+      type: http
+      with:
+        url: "[[url]]"
+        body:
+          name: "{{steps.form.name}}"
+          email: "{{steps.form.email}}"
+          message: "{{steps.form.message}}"

@@ -47,6 +47,7 @@ class WebhookController {
 	@PostMapping("/hooks/{hookId}")
 	ResponseEntity<Void> receive(@PathVariable String hookId, HttpServletRequest request) throws IOException {
 		var workflow = workflows.findByHookId(hookId)
+				.filter(found -> found.trigger().isWebhook())
 				.filter(found -> found.enabled() || samples.isListening(found.id()))
 				.orElse(null);
 		if (workflow == null) {

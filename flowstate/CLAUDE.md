@@ -58,7 +58,7 @@ One per session, tests first. Large ones may take more than one. Details are in 
 5. Workflows in the database, REST API (done)
 6. Visual editor (done)
 7. Branching, merging, loops (done)
-8. Schedule and manual triggers, templates
+8. Schedule and manual triggers, templates (done)
 9. Connections: OAuth2 (against a local mock provider) and API keys
 10. Deployment and hardening
 11. First real app (not chosen yet), polling triggers

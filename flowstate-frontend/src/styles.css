@@ -81,6 +81,10 @@ input.code, textarea.code { font-family: var(--mono); font-size: 13px; }
 .list li + li { border-top: 1px solid var(--line); }
 .list-main { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .list-main:hover { text-decoration: underline; }
+.list .choice { flex: 1; gap: 14px; justify-content: flex-start; padding: 0; border: 0; background: none; text-align: left; white-space: normal; }
+.choice > span:last-child { display: flex; flex-direction: column; }
+.blanks { display: flex; flex-direction: column; gap: 16px; max-width: 560px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.blanks .field + .field { margin-top: 0; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); font-variant-numeric: tabular-nums; }
 th, td { padding: 10px 16px; text-align: left; border-bottom: 1px solid var(--line); }

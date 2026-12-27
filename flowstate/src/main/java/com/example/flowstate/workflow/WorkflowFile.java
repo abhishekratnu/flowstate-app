@@ -31,7 +31,7 @@ public final class WorkflowFile {
 	 */
 	public record Entry(String name, @JsonProperty("hook-id") String hookId, String connector,
 			@JsonProperty("secret-env") String secretEnv, Boolean enabled, List<Workflow.Step> steps,
-			List<Graph.Edge> edges, @JsonProperty("on-failure") String onFailure) {
+			List<Graph.Edge> edges, @JsonProperty("on-failure") String onFailure, TriggerEntry trigger) {
 
 		public WorkflowDraft toDraft() {
 			var nodes = new ArrayList<Graph.Node>();
@@ -44,8 +44,13 @@ public final class WorkflowFile {
 				nodes.add(step == null ? new Graph.Node(id, null)
 						: new Graph.Node(id, step.type(), step.with(), step.position()));
 			}
-			return new WorkflowDraft(name, connector, secretEnv, nodes, edges == null ? line : edges);
+			return new WorkflowDraft(name, connector, secretEnv, nodes, edges == null ? line : edges, null,
+					trigger == null ? null : new Trigger(trigger.type(), trigger.cron(), trigger.timeZone()));
 		}
+	}
+
+	/** Left out for a webhook. */
+	public record TriggerEntry(String type, String cron, @JsonProperty("time-zone") String timeZone) {
 	}
 
 	private record Root(List<Entry> workflows) {
@@ -88,6 +93,11 @@ public final class WorkflowFile {
 		return workflows;
 	}
 
+	/** One workflow already read from YAML, for the templates. */
+	static Entry entry(Map<?, ?> tree) {
+		return JSON.convertValue(tree, Entry.class);
+	}
+
 	public static String write(List<Workflow> workflows) {
 		return write(workflows, id -> null);
 	}
@@ -104,8 +114,22 @@ public final class WorkflowFile {
 		var tree = new LinkedHashMap<String, Object>();
 		tree.put("name", workflow.name());
 		tree.put("hook-id", workflow.hookId());
-		tree.put("connector", workflow.connector());
-		tree.put("secret-env", workflow.secretEnv());
+		var trigger = workflow.trigger();
+		if (trigger.isWebhook()) {
+			tree.put("connector", workflow.connector());
+			tree.put("secret-env", workflow.secretEnv());
+		}
+		else {
+			var written = new LinkedHashMap<String, Object>();
+			written.put("type", trigger.type());
+			if (trigger.cron() != null) {
+				written.put("cron", trigger.cron());
+			}
+			if (trigger.timeZone() != null) {
+				written.put("time-zone", trigger.timeZone());
+			}
+			tree.put("trigger", written);
+		}
 		tree.put("enabled", workflow.enabled());
 		var onFailure = workflow.onFailure() == null ? null : names.apply(workflow.onFailure());
 		if (onFailure != null) {

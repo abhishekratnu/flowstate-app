@@ -10,6 +10,7 @@ import { Shell } from './components/Shell'
 import { EditorPage } from './pages/EditorPage'
 import { RunPage } from './pages/RunPage'
 import { RunsPage } from './pages/RunsPage'
+import { TemplatesPage } from './pages/TemplatesPage'
 import { WorkflowsPage } from './pages/WorkflowsPage'
 
 const router = createBrowserRouter([
@@ -18,6 +19,7 @@ const router = createBrowserRouter([
     children: [
       { path: '/', element: <WorkflowsPage /> },
       { path: '/runs', element: <RunsPage /> },
+      { path: '/templates', element: <TemplatesPage /> },
     ],
   },
   { path: '/workflows/:id', element: <EditorPage /> },

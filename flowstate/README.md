@@ -44,6 +44,41 @@ To start from a file instead, copy `workflows.example.yaml` to `workflows.yaml`,
 is imported **once**, switched on. Later edits to the file are ignored: send it to
 `/api/workflows/import` to apply them.
 
+## Schedules and Run now
+
+The first step of a workflow says what **starts** it:
+
+| Starts | When |
+|---|---|
+| Webhook | An event arrives at its address |
+| Schedule | At the times given, while the workflow is on |
+| Manual | You press **Run now** |
+
+A schedule has five fields (minute, hour, day of month, month, day of week) and a time zone:
+`0 9 * * *` is daily at 09:00, `*/15 * * * *` every 15 minutes, `0 9 * * MON-FRI` on weekdays. If both
+the day of month and the day of week are given, **both** must match. A time that the clocks skip in
+spring is moved on. Times missed while the app was down give one run when it is back.
+
+**Run now** starts a scheduled or manual workflow at once, even if it is off. Steps of these two see
+`{{trigger.body.firedAt}}`, `date`, `weekday` and `timeZone` instead of an event.
+
+In a YAML file, a webhook needs no `trigger`; the others have no `connector` or `secret-env`:
+
+```yaml
+trigger: {type: schedule, cron: '0 9 * * *', time-zone: Europe/London}
+```
+
+## Templates
+
+**Templates** has ready-made workflows: forward and reshape a webhook, chat alert, form submission,
+route by priority, daily digest, uptime check and delayed follow-up. Pick one, fill in the blanks,
+check it in the editor and switch it on. Those that send email need the SMTP settings below.
+
+The uptime check retries a failing address like any step, so its email comes a little over an hour
+after the check, and each check that fails sends its own.
+
+A template is a file in `src/main/resources/templates`, with blanks written `[[name]]`.
+
 ## API
 
 | Request | Does |
@@ -60,6 +95,8 @@ is imported **once**, switched on. Later edits to the file are ignored: send it 
 | `POST`, `DELETE /api/workflows/{id}/listen` | Waits up to 5 minutes for the next event and keeps it as the sample; stops waiting |
 | `POST /api/test-step` | Carries out one step of a draft, for real, without saving anything |
 | `POST /api/workflows/{id}/test-run` | Runs the saved workflow on the sample, even if it is off |
+| `POST /api/workflows/{id}/run` | Run now, for a scheduled or manual workflow |
+| `GET /api/templates`, `POST /api/templates/{id}` | Lists templates; creates a workflow from `{"name", "connector", "secretEnv", "values"}` |
 | `GET /api/runs`, `/api/runs?workflowId=`, `/api/runs/{id}` | Run history |
 | `POST /api/runs/{id}/replay` | Continues a parked run |
 | `GET /api/csrf` | The token every change must send |
@@ -172,6 +209,7 @@ A value that is exactly one expression keeps its type; inside other text it beco
 field that isn't there fails the step, unless wrapped in `default` or `exists`.
 
 Functions: `upper`, `lower`, `trim`, `length`, `json`, `join(list, separator)`,
+`lines(list, 'field')` (that field of each item, one per line),
 `default(value, fallback)`, `exists`, `equals`, `greaterThan`, `lessThan`, `contains`, `not`,
 `and`, `or`. They can be nested. Nothing else runs.
 
@@ -179,7 +217,7 @@ Secrets are replaced with `[secret]` in everything an `http` step records.
 
 ## Runs
 
-Each accepted event becomes a run, usually starting within a second.
+Each accepted event, scheduled time or Run now becomes a run, usually starting within a second.
 See the runs at http://localhost:8080/runs. Opening one shows it on the canvas; click a step for its result.
 
 - A run keeps the steps it was created with, even if the workflow changes later.

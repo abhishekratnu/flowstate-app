@@ -8,6 +8,7 @@ import { StepPanel } from '../components/StepPanel'
 import { TriggerPanel } from '../components/TriggerPanel'
 import { api, ApiError } from '../lib/api'
 import { time } from '../lib/format'
+import { exampleEvent } from '../lib/triggers'
 import {
   ancestors, canConnect, edgeFrom, exitsOf, followExits, freeSpot, heal, layout, loopOf, newId, renameStep, ROW,
 } from '../lib/graph'
@@ -53,6 +54,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
   const [name, setName] = useState(initial.name)
   const [trigger, setTrigger] = useState({
     connector: initial.connector, secretEnv: initial.secretEnv, onFailure: initial.onFailure ?? null,
+    trigger: initial.trigger ?? { type: 'webhook' as const },
   })
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(useMemo(() => flowNodes(initial), [initial]))
   const [edges, setEdges] = useState<Edge[]>(initial.edges)
@@ -70,6 +72,9 @@ export function Editor({ initial, catalog, initialSample, others }: {
 
   const steps = useMemo(() => toSteps(nodes), [nodes])
   const draft = useMemo<Draft>(() => ({ name, ...trigger, nodes: steps, edges }), [name, trigger, steps, edges])
+  const webhook = trigger.trigger.type === 'webhook'
+  // without a webhook there is nothing to capture: the event only says when it ran
+  const body = useMemo(() => (webhook ? sample.body : exampleEvent(trigger.trigger)), [webhook, sample.body, trigger.trigger])
   const draftText = JSON.stringify(draft)
   const [savedText, setSavedText] = useState(draftText)
   const dirty = draftText !== savedText
@@ -117,7 +122,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
 
   const testRun = () => attempt(async () => {
     await saveIfDirty()
-    const { runId } = await api.testRun(saved.id)
+    const { runId } = await (webhook ? api.testRun(saved.id) : api.runNow(saved.id))
     setRun(await api.run(runId))
   })
 
@@ -165,7 +170,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
   }, [run])
 
   // an event while listening
-  const listening = sample.listeningUntil !== null
+  const listening = webhook && sample.listeningUntil !== null
   usePoll(listening, 1500, useCallback(async () => setSample(await api.sample(saved.id)), [saved.id]))
 
   const infoOf = (type: string) => catalog.steps.find((s) => s.type === type)?.info
@@ -231,7 +236,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
     setMessage(null)
     try {
       const { nodes: draftNodes, edges: draftEdges } = draft
-      const result = await api.testStep({ name, nodes: draftNodes, edges: draftEdges, node: id, body: sample.body ?? '', outputs })
+      const result = await api.testStep({ name, nodes: draftNodes, edges: draftEdges, node: id, body: body ?? '', outputs })
       setResults((old) => ({ ...old, [id]: result }))
       if (result.error === null) setOutputs((old) => ({ ...old, [id]: result.output }))
     } catch (e) {
@@ -249,7 +254,10 @@ export function Editor({ initial, catalog, initialSample, others }: {
     const old = await attempt(() => api.version(saved.id, version))
     if (!old) return
     setName(old.name)
-    setTrigger({ connector: old.connector, secretEnv: old.secretEnv, onFailure: old.onFailure ?? null })
+    setTrigger({
+      connector: old.connector, secretEnv: old.secretEnv, onFailure: old.onFailure ?? null,
+      trigger: old.trigger ?? { type: 'webhook' },
+    })
     setNodes(flowNodes(old))
     setEdges(old.edges)
     setProblems(old.problems)
@@ -270,8 +278,8 @@ export function Editor({ initial, catalog, initialSample, others }: {
     source !== TRIGGER && target !== TRIGGER && canConnect(source, target, edges, sourceHandle ?? null)
 
   const info = useMemo(() => ({
-    catalog, problems, run: run ? { status: run.run.status, steps: run.steps } : null,
-  }), [catalog, problems, run])
+    catalog, problems, run: run ? { status: run.run.status, steps: run.steps } : null, trigger: trigger.trigger.type,
+  }), [catalog, problems, run, trigger.trigger.type])
   // an empty canvas says itself that it needs a step
   const general = steps.length > 0 ? problems.filter((p) => p.node === null) : []
 
@@ -286,8 +294,9 @@ export function Editor({ initial, catalog, initialSample, others }: {
           <a className="button quiet" href={`/api/workflows/${saved.id}/export`} download={`${saved.name}.yaml`} title="Download the saved version as YAML">
             <Download size={15} /> <span className="wide">Export</span>
           </a>
-          <button disabled={busy || steps.length === 0} onClick={() => void testRun()} title="Runs every step for real, on the sample event">
-            <Play size={15} /> Test run
+          <button disabled={busy || steps.length === 0} onClick={() => void testRun()} 
+            title={webhook ? 'Runs every step for real, on the sample event' : 'Saves, then runs every step for real'}>
+            <Play size={15} /> {webhook ? 'Test run' : 'Run now'}
           </button>
           <button className="primary" disabled={busy || !dirty} onClick={() => void save()}><Save size={15} /> Save</button>
           <span className="on-off">
@@ -340,7 +349,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
             deleteKeyCode={['Backspace', 'Delete']} />
           {run && (
             <div className="run-bar" role="status">
-              <Link to={`/runs/${run.run.id}`}>Test run {run.run.id}</Link> <Status status={run.run.status} />
+              <Link to={`/runs/${run.run.id}`}>{webhook ? 'Test run' : 'Run'} {run.run.id}</Link> <Status status={run.run.status} />
               <button className="quiet" onClick={() => setRun(null)}>Clear</button>
             </div>
           )}
@@ -350,7 +359,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
           <StepPanel key={step.id} step={step} loop={loopOf(step.id, steps, edges)} taken={steps.filter((s) => s !== step).map((s) => s.id)}
             earlier={steps.map((s) => s.id).filter((id) => ancestors(step.id, edges).has(id))}
             catalog={catalog} problems={problems.filter((p) => p.node === step.id)}
-            sample={sample.body} outputs={outputs} result={results[step.id] ?? null} testing={testing !== null}
+            sample={body} outputs={outputs} result={results[step.id] ?? null} testing={testing !== null}
             onChange={(config) => setConfig(step.id, config)} onRename={(id) => rename(step.id, id)}
             onTest={() => void testStep(step.id)}
             onDelete={() => removeSteps([step.id], edges.filter((e) => e.from === step.id || e.to === step.id))} />
@@ -358,6 +367,8 @@ export function Editor({ initial, catalog, initialSample, others }: {
           <TriggerPanel hookPath={saved.hookPath} others={others} {...trigger} catalog={catalog} problems={general} sample={sample}
             onChange={(change) => {
               setTrigger({ ...trigger, ...change })
+              // the example event differs between kinds of trigger, so old results may not hold
+              if (change.trigger && change.trigger.type !== trigger.trigger.type) setRun(null)
               setProblems((all) => all.filter((p) => p.node !== null))
             }}
             onListen={(on) => void attempt(async () => {
