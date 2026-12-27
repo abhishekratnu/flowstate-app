@@ -36,7 +36,9 @@ public record StepInfo(String label, String description, List<Field> fields, boo
 		/** Where events are sent. Made by the server, so only shown. */
 		ADDRESS,
 		/** The variable holding a webhook's signing secret. */
-		WEBHOOK_SECRET
+		WEBHOOK_SECRET,
+		/** A request that reverses what the step did: method, URL, connection, headers and body. */
+		UNDO
 	}
 
 	public record Field(String name, String label, Kind kind, boolean required, String help, String placeholder,

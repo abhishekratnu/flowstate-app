@@ -276,7 +276,9 @@ class Engine {
 					wake(result.waitFor(), true);
 					return null;
 				}
-				runs.stepSucceeded(run.id(), node.id(), item, result.output(), result.stops(), result.port());
+				runs.stepSucceeded(run.id(), node.id(), item, result.output(), result.stops(), result.port(),
+						node.config().get("undo") instanceof Map<?, ?> undo && undo.get("connection") != null
+								? String.valueOf(undo.get("connection")) : null);
 				// read back through JSON, so later steps see the same whether or not there was a pause
 				outputs.put(node.id(), json.readValue(json.writeValueAsString(result.output()), Object.class));
 				return result.stops() ? Exit.NONE : new Exit(true, result.port());
@@ -304,7 +306,7 @@ class Engine {
 			if (resolution == null) {
 				return null;
 			}
-			runs.stepSucceeded(run.id(), node.id(), item, resolution.output(), false, resolution.port());
+			runs.stepSucceeded(run.id(), node.id(), item, resolution.output(), false, resolution.port(), null);
 			outputs.put(node.id(), json.readValue(json.writeValueAsString(resolution.output()), Object.class));
 			return new Exit(true, resolution.port());
 		}

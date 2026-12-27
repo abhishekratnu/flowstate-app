@@ -1,5 +1,5 @@
 import type {
-  Catalog, Connection, Connections, Draft, NewKey, Problem, Run, RunSummary, Sample, Step, Edge, Summary, Template, TestResult, Version, Workflow,
+  Catalog, Connection, Connections, Draft, NewKey, Problem, Run, Undo, RunSummary, Sample, Step, Edge, Summary, Template, TestResult, Version, Workflow,
 } from './types'
 
 export class ApiError extends Error {
@@ -104,6 +104,10 @@ export const api = {
   runs: (workflowId?: number) => json<RunSummary[]>('GET', `/api/runs${workflowId === undefined ? '' : `?workflowId=${workflowId}`}`),
   run: (id: number) => json<Run>('GET', `/api/runs/${id}`),
   replay: (id: number) => json<Run>('POST', `/api/runs/${id}/replay`),
+  undo: (id: number) => json<Undo>('GET', `/api/runs/${id}/undo`),
+  startUndo: (id: number) => json<Undo>('POST', `/api/runs/${id}/undo`),
+  decideUndo: (id: number, action: number, decision: 'send-again' | 'done') =>
+    json<Undo>('POST', `/api/runs/${id}/undo/actions/${action}`, { decision }),
 
   signOut: async () => void (await send('POST', '/logout')),
 }

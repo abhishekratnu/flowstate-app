@@ -1,9 +1,11 @@
 package com.example.flowstate.engine.steps;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
@@ -86,7 +88,10 @@ public class HttpStep implements Step {
 						"Signs the request in to an app you connected. Sent only to that app's hosts.", ""),
 				Field.of("headers", "Headers", Kind.PAIRS, false, "", ""),
 				Field.of("body", "Body", Kind.VALUE, false, "Text, or JSON to send data.",
-						"{\"email\": \"{{trigger.body.email}}\"}")), false);
+						"{\"email\": \"{{trigger.body.email}}\"}"),
+				Field.of("undo", "Undo request", Kind.UNDO, false,
+						"Sent only if you undo a run. It can read this step's answer as {{output.body.id}}.", "")),
+				false);
 	}
 
 	@Override
@@ -96,7 +101,10 @@ public class HttpStep implements Step {
 
 	@Override
 	public void validate(Map<String, Object> config) {
-		Settings.only(config, "method", "url", "connection", "headers", "body");
+		Settings.only(config, "method", "url", "connection", "headers", "body", "undo");
+		if (config.get("undo") != null) {
+			validateUndo(config.get("undo"));
+		}
 		Settings.require(config, "url");
 		if (!(config.get("url") instanceof String url) || !FIXED_START.matcher(url).lookingAt()) {
 			throw new IllegalArgumentException(
@@ -108,6 +116,87 @@ public class HttpStep implements Step {
 		if (config.get("connection") != null) {
 			checkConnection(config, URI.create(start(url)));
 		}
+	}
+
+	/** The same rules as the request itself. */
+	private void validateUndo(Object written) {
+		if (!(written instanceof Map<?, ?>)) {
+			throw new IllegalArgumentException("'undo' must be a request");
+		}
+		@SuppressWarnings("unchecked")
+		var undo = (Map<String, Object>) written;
+		try {
+			Settings.only(undo, "method", "url", "connection", "headers", "body");
+			// no default: the wrong method could do the thing a second time
+			Settings.require(undo, "method", "url");
+			validate(undo);
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("undo: " + e.getMessage());
+		}
+	}
+
+	/** An undo request as it can be shown and kept: secrets are left out. */
+	public record Shown(String method, String url, String body) {
+	}
+
+	private static final String HIDDEN = "__secret__";
+
+	/** Works out what would be sent, without sending it. */
+	public Shown describe(Map<String, Object> config, Function<String, Object> data) {
+		validate(config);
+		Function<String, Object> masked = root -> {
+			var value = data.apply(root);
+			return root.equals("secret") && value instanceof Map<?, ?> all ? mask(all) : value;
+		};
+		var url = url((String) config.get("url"), masked, true);
+		var body = config.get("body") == null ? null : Template.renderTree(config.get("body"), masked);
+		var text = body == null ? null : body instanceof String written ? written : json.writeValueAsString(body);
+		// it would be sent as written here, not as the value that was taken out of the history
+		if ((url + " " + text).contains("[secret]") || url.contains("%5Bsecret%5D")) {
+			throw new IllegalArgumentException("it needs a value that was hidden from the run history");
+		}
+		return new Shown(method(config, body), url.replace(HIDDEN, "[secret]"),
+				text == null ? null : text.replace(HIDDEN, "[secret]"));
+	}
+
+	/**
+	 * Sends an undo request. {@link NotDone} and {@link ReconnectNeeded} mean that nothing was changed at
+	 * the other end; any other failure leaves that open.
+	 */
+	public Object undo(StepContext context) throws Exception {
+		return execute(context, true).output();
+	}
+
+	/** The request had no effect: it never left, or the other end refused it. */
+	public static class NotDone extends IOException {
+		NotDone(String message) {
+			super(message);
+		}
+	}
+
+	private static Map<String, Object> mask(Map<?, ?> all) {
+		return new java.util.AbstractMap<>() {
+			@Override
+			public boolean containsKey(Object key) {
+				return all.containsKey(key);
+			}
+
+			@Override
+			public Object get(Object key) {
+				return all.containsKey(key) ? HIDDEN : null;
+			}
+
+			@Override
+			public java.util.Set<Entry<String, Object>> entrySet() {
+				return java.util.Set.of();
+			}
+		};
+	}
+
+	private static String method(Map<String, Object> config, Object body) {
+		return config.get("method") == null ? (body == null ? "GET" : "POST")
+				: String.valueOf(config.get("method")).toUpperCase(Locale.ROOT);
 	}
 
 	/** @param uri where the request goes: the credentials may not go just anywhere */
@@ -133,6 +222,11 @@ public class HttpStep implements Step {
 
 	@Override
 	public StepResult run(StepContext context) throws Exception {
+		return execute(context, false);
+	}
+
+	private StepResult execute(StepContext context, boolean strict) throws Exception {
+		var sent = new boolean[1];
 		// collects each secret as it is read, to remove it from whatever is kept
 		var secrets = new ArrayList<String>();
 		Function<String, Object> data = root -> {
@@ -143,7 +237,7 @@ public class HttpStep implements Step {
 			return value;
 		};
 		try {
-			return StepResult.of(redactTree(send(context.config(), data, secrets), secrets));
+			return StepResult.of(redactTree(send(context.config(), data, secrets, strict, sent), secrets));
 		}
 		catch (ReconnectNeeded e) {
 			throw e;
@@ -154,17 +248,17 @@ public class HttpStep implements Step {
 					? e.getMessage() : e.toString();
 			var safe = redact(String.valueOf(message), secrets);
 			// cut only after the secrets are gone, or part of one could be left at the end
-			throw new IOException(safe.length() > ERROR_PREVIEW_CHARS ? safe.substring(0, ERROR_PREVIEW_CHARS) : safe);
+			var preview = safe.length() > ERROR_PREVIEW_CHARS ? safe.substring(0, ERROR_PREVIEW_CHARS) : safe;
+			throw !sent[0] || e instanceof NotDone ? new NotDone(preview) : new IOException(preview);
 		}
 	}
 
 	private Map<String, Object> send(Map<String, Object> config, Function<String, Object> data,
-			List<String> secrets) throws Exception {
+			List<String> secrets, boolean strict, boolean[] sent) throws Exception {
 		validate(config);
-		var uri = uri((String) config.get("url"), data);
+		var uri = uri((String) config.get("url"), data, strict);
 		var body = config.get("body") == null ? null : Template.renderTree(config.get("body"), data);
-		var method = config.get("method") == null ? (body == null ? "GET" : "POST")
-				: String.valueOf(config.get("method")).toUpperCase(Locale.ROOT);
+		var method = method(config, body);
 
 		var request = HttpRequest.newBuilder(uri).timeout(timeout);
 		var hasContentType = false;
@@ -183,13 +277,17 @@ public class HttpStep implements Step {
 
 		HttpResponse<byte[]> response;
 		if (config.get("connection") == null) {
-			response = exchange(request.build());
+			var built = request.build();
+			sent[0] = true;
+			response = exchange(built);
 		}
 		else {
 			checkConnection(config, uri);
 			var name = String.valueOf(config.get("connection"));
 			var access = accounts.access(name);
-			response = exchange(signedIn(request, access, secrets));
+			var signed = signedIn(request, access, secrets);
+			sent[0] = true;
+			response = exchange(signed);
 			// refused before its time: a request that was not let in did nothing, so it can be sent again
 			var other = response.statusCode() == 401 ? accounts.renewed(name, access) : Optional.<Access>empty();
 			if (other.isPresent()) {
@@ -199,7 +297,9 @@ public class HttpStep implements Step {
 		var text = new String(response.body(), StandardCharsets.UTF_8);
 		var status = response.statusCode();
 		if (status < 200 || status >= 300) {
-			throw new IOException("HTTP %d from %s: %s".formatted(status, uri.getHost(), text));
+			var message = "HTTP %d from %s: %s".formatted(status, uri.getHost(), text);
+			// a refusal of the request itself; after a timeout or a server error it may have acted
+			throw status >= 400 && status < 500 && status != 408 ? new NotDone(message) : new IOException(message);
 		}
 		Object answer = text;
 		if (response.headers().firstValue("Content-Type").orElse("").contains("json") && !text.isBlank()) {
@@ -229,6 +329,9 @@ public class HttpStep implements Step {
 			throw new IOException("no answer within " + timeout.toMillis() + " ms");
 		}
 		catch (ExecutionException e) {
+			if (e.getCause() instanceof ConnectException || e.getCause() instanceof HttpConnectTimeoutException) {
+				throw new NotDone("could not connect: " + e.getCause());
+			}
 			for (var cause = e.getCause(); cause != null; cause = cause.getCause()) {
 				if (cause instanceof TooLarge) {
 					throw new IOException(cause.getMessage());
@@ -239,13 +342,8 @@ public class HttpStep implements Step {
 	}
 
 	/** Values from the event are percent-encoded; secrets are the owner's and go in as they are. */
-	private static URI uri(String template, Function<String, Object> data) {
-		var start = FIXED_START.matcher(template);
-		start.lookingAt();
-		var rest = Template.parse(template.substring(start.end())).renderText(data,
-				(path, text) -> !path.isEmpty() && path.getFirst().equals("secret") ? text
-						: URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20"));
-		var uri = URI.create(start.group() + rest);
+	private static URI uri(String template, Function<String, Object> data, boolean strict) {
+		var uri = URI.create(url(template, data, strict));
 		if (uri.getHost() == null) {
 			throw new IllegalArgumentException("'url' has no valid host");
 		}
@@ -253,6 +351,19 @@ public class HttpStep implements Step {
 			throw new IllegalArgumentException("'url' must not contain . or .. as a path part");
 		}
 		return uri;
+	}
+
+	/** @param strict refuse an empty value, which would quietly shorten the address */
+	private static String url(String template, Function<String, Object> data, boolean strict) {
+		var start = FIXED_START.matcher(template);
+		start.lookingAt();
+		return start.group() + Template.parse(template.substring(start.end())).renderText(data, (path, text) -> {
+			if (strict && text.isEmpty()) {
+				throw new IllegalArgumentException("a value in the address is empty");
+			}
+			return !path.isEmpty() && path.getFirst().equals("secret") ? text
+					: URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
+		});
 	}
 
 	private static Map<String, Object> watch(Map<?, ?> all, List<String> used) {

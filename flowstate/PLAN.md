@@ -32,8 +32,8 @@ update the README, commit. Large milestones may take more than one session.
 | 9 | Connections: OAuth2 and API keys | Done |
 | 10 | Deployment and hardening | Done |
 | 11 | Wait for event | Done |
-| 12 | Undo a run | Next |
-| 13 | First real app, polling triggers | |
+| 12 | Undo a run | Done |
+| 13 | First real app, polling triggers | Next |
 | 14 | More apps | |
 
 ### 3. Graph engine, worker, run history
@@ -132,6 +132,10 @@ remind" works against a local mock server.
 
 Not included: bulk undo, automatic undo, undo steps inside a workflow, app-specific connectors,
 detecting records edited by someone else.
+
+Decided: failed requests are listed as "outcome unknown, can't undo"; you settle an unknown undo; a run
+cannot be tried again once an undo is asked for; kept 30 days from the undo; a recreated connection is
+refused.
 
 **Done when:** a finished run's requests to a local mock server can be previewed and reversed.
 

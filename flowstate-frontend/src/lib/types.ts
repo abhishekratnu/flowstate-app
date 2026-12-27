@@ -61,7 +61,7 @@ export interface Version {
   savedAt: string
 }
 
-export type FieldKind = 'TEXT' | 'LONG_TEXT' | 'CHOICE' | 'PAIRS' | 'VALUE' | 'LIST' | 'CONNECTION' | 'ADDRESS' | 'WEBHOOK_SECRET'
+export type FieldKind = 'TEXT' | 'LONG_TEXT' | 'CHOICE' | 'PAIRS' | 'VALUE' | 'LIST' | 'CONNECTION' | 'ADDRESS' | 'WEBHOOK_SECRET' | 'UNDO'
 
 export interface Field {
   name: string
@@ -193,4 +193,22 @@ export interface NewKey {
   hosts?: string[]
   header?: string
   prefix?: string
+}
+
+export interface UndoItem {
+  id: number | null
+  node: string
+  item: number
+  state: 'cant' | 'pending' | 'sending' | 'done' | 'failed' | 'unknown'
+  method: string | null
+  url: string | null
+  body: string | null
+  note: string | null
+}
+
+export interface Undo {
+  available: boolean
+  status: 'queued' | 'running' | 'stopped' | 'done' | null
+  items: UndoItem[]
+  record: { at: string; who: string; what: string }[]
 }

@@ -82,6 +82,52 @@ function ListInput({ id, value, onChange, placeholder }: {
   )
 }
 
+const METHODS = ['DELETE', 'POST', 'PUT', 'PATCH', 'GET']
+
+/** The request that reverses a step. Absent until added; the method is always written out. */
+function UndoInput({ value, onChange, connections }: {
+  value: Config | undefined; onChange: (value: unknown) => void; connections: string[]
+}) {
+  const id = useId()
+  if (!value) {
+    return (
+      <button type="button" className="quiet" onClick={() => onChange({ method: 'DELETE' })}>
+        <Plus size={15} /> Add an undo request
+      </button>
+    )
+  }
+  const change = (name: string, next: unknown) => {
+    const request = { ...value, [name]: next }
+    if (next === undefined || next === '') delete request[name]
+    onChange(request)
+  }
+  const text = (name: string) => (typeof value[name] === 'string' ? (value[name] as string) : '')
+  return (
+    <div className="undo-request" role="group" aria-label="Undo request">
+      <label htmlFor={`${id}m`}>Method</label>
+      <select id={`${id}m`} value={text('method')} onChange={(e) => change('method', e.target.value)}>
+        {[...new Set([...METHODS, ...(text('method') ? [text('method')] : [])])].map((m) => <option key={m}>{m}</option>)}
+      </select>
+      <label htmlFor={`${id}u`}>URL</label>
+      <input id={`${id}u`} className="code" value={text('url')} spellCheck={false}
+        placeholder="https://api.example.com/invoices/{{output.body.id}}" onChange={(e) => change('url', e.target.value)} />
+      <label htmlFor={`${id}c`}>Connection <span className="muted">optional</span></label>
+      <select id={`${id}c`} value={text('connection')} onChange={(e) => change('connection', e.target.value)}>
+        <option value="">None</option>
+        {[...new Set([...connections, ...(text('connection') ? [text('connection')] : [])])].map((c) => <option key={c}>{c}</option>)}
+      </select>
+      <span>Headers <span className="muted">optional</span></span>
+      <PairsInput label="Undo headers" value={(value.headers ?? {}) as Config}
+        onChange={(v) => change('headers', Object.keys(v).length === 0 ? undefined : v)} />
+      <span>Body <span className="muted">optional</span></span>
+      <ValueInput label="Undo body" rows={3} value={value.body} onChange={(v) => change('body', v)} />
+      <button type="button" className="quiet" onClick={() => onChange(undefined)}>
+        <Trash2 size={15} /> Remove the undo request
+      </button>
+    </div>
+  )
+}
+
 /** One setting of a step. An emptied setting is taken out altogether. */
 export function FieldInput({ field, value, onChange }: {
   field: Field; value: unknown; onChange: (value: unknown) => void
@@ -100,6 +146,8 @@ export function FieldInput({ field, value, onChange }: {
           {/* one set by hand in a file may not be on the list */}
           {[...new Set([...field.options, ...(text ? [text] : [])])].map((o) => <option key={o}>{o}</option>)}
         </select>
+      ) : field.kind === 'UNDO' ? (
+        <UndoInput value={value as Config | undefined} onChange={onChange} connections={field.options} />
       ) : field.kind === 'PAIRS' ? (
         <PairsInput label={field.label} value={(value ?? {}) as Config}
           onChange={(v) => onChange(Object.keys(v).length === 0 ? undefined : v)} />

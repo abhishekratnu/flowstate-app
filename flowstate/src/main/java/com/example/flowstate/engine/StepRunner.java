@@ -60,6 +60,11 @@ public class StepRunner {
 				root -> root.equals("secret") && step.allowsSecrets() ? secrets : data.get(root), inputs));
 	}
 
+	/** What {@code {{secret.NAME}}} reads. */
+	public Map<String, Object> secrets() {
+		return secrets;
+	}
+
 	/** The body as data if it is JSON, otherwise as text. */
 	public Object parse(byte[] body) {
 		try {

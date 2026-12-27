@@ -67,6 +67,7 @@ were unfinished when the dump was made carry on after a restore, so a step may h
 - **Parked runs:** set `FLOWSTATE_ALERT_EMAIL` and the SMTP settings to be emailed. The message names
   the workflow and step and links to the run; it carries no event data.
 - **Old data:** events and their runs are deleted 30 days after the run ended (`FLOWSTATE_RETENTION`).
+  An undone run is kept 30 days from the undo, and one with an unfinished undo is kept until it is finished.
   Unfinished runs are kept. An event deleted this way would be accepted again if re-sent, but its old
   signature time is refused.
 
@@ -175,6 +176,9 @@ database at http://localhost:8090. The login is in `src/test/java/com/example/fl
 | `DELETE /api/connections/{id}` | Deletes it |
 | `GET /api/runs`, `/api/runs?workflowId=`, `/api/runs/{id}` | Run history |
 | `POST /api/runs/{id}/replay` | Continues a parked run |
+| `GET /api/runs/{id}/undo` | What undoing the run would send, or how far it has got. Sends nothing |
+| `POST /api/runs/{id}/undo` | Confirms the undo |
+| `POST /api/runs/{id}/undo/actions/{action}` | `{"decision": "send-again"}` or `{"decision": "done"}` for one that failed or is unknown |
 | `GET /api/csrf` | The token every change must send |
 
 A workflow to create:
@@ -331,6 +335,40 @@ See the runs at http://localhost:8080/runs. Opening one shows it on the canvas; 
   run again.
 - If the app stops during a step, that step runs again, so a step can happen more than once.
   It can take several minutes for the interrupted job to be picked up.
+
+## Undoing a run
+
+Give an **http** step an **Undo request**: a method, URL and, if needed, headers, body and connection.
+It can read the step's own answer as `{{output.body.…}}`, and follows the same host, HTTPS, redirect,
+timeout and size rules as the request itself.
+
+```yaml
+- id: invoice
+  type: http
+  with:
+    url: https://api.example.com/invoices
+    body: {order: "{{trigger.body.order_id}}"}
+    undo:
+      method: DELETE
+      url: https://api.example.com/invoices/{{output.body.id}}
+      connection: books
+```
+
+On a finished or parked run, **Undo…** lists what would be sent, newest first, including each loop
+item. Nothing is sent until you confirm.
+
+- **Can't undo:** emails, http steps with no undo request, steps that failed (whether they acted is
+  unknown), a value that is missing, empty or was hidden from the history, and a connection that was
+  removed or recreated since.
+- **A refusal stops the undo** (a 4xx answer, or the request never left). Try it again, or mark it as
+  done by hand.
+- **An unknown outcome is never retried by itself:** a timeout, a server error, or the app stopping
+  mid-request. Look in the other system, then choose **It happened** or **Send again**. After a crash
+  it can take about half an hour to show as unknown.
+- Editing the workflow does not change how old runs are undone.
+- Once an undo is asked for, the run can't be tried again.
+- Secrets are read when a request is sent and are never saved. Who did what, and when, is kept with
+  the run.
 
 ## Test
 

@@ -3,6 +3,7 @@ package com.example.flowstate.workflow;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -209,16 +210,26 @@ public class Validator {
 		}
 		try {
 			step.validate(node.config());
-			Template.mapStrings(node.config(), text -> {
-				for (var path : Template.parse(text).paths()) {
-					checkPath(path, step, earlier, inLoop);
-				}
-				return text;
-			}, key -> key);
+			// an undo request may also read the answer of its own step
+			var rest = new LinkedHashMap<>(node.config());
+			var undo = rest.remove("undo");
+			checkExpressions(rest, step, earlier, inLoop, false);
+			checkExpressions(undo, step, earlier, inLoop, true);
 		}
 		catch (IllegalArgumentException e) {
 			problems.add(new Problem(node.id(), e.getMessage(), false));
 		}
+	}
+
+	private void checkExpressions(Object config, Step step, Set<String> earlier, boolean inLoop, boolean undo) {
+		Template.mapStrings(config, text -> {
+			for (var path : Template.parse(text).paths()) {
+				if (!(undo && path.getFirst().equals("output"))) {
+					checkPath(path, step, earlier, inLoop);
+				}
+			}
+			return text;
+		}, key -> key);
 	}
 
 	private void checkPath(List<String> path, Step step, Set<String> earlier, boolean inLoop) {

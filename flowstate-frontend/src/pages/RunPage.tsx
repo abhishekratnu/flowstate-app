@@ -1,15 +1,16 @@
 import { useNodesState } from '@xyflow/react'
-import { ArrowLeft, RotateCcw } from 'lucide-react'
+import { ArrowLeft, RotateCcw, Undo2 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { Notice, Status } from '../components/bits'
 import { Canvas, StepIcon, toFlowEdges, toFlowNode, TRIGGER, triggerNode, type CanvasNode } from '../components/Canvas'
 import { DataTree } from '../components/DataTree'
+import { UndoPanel } from '../components/UndoPanel'
 import { api } from '../lib/api'
 import { parseBody } from '../lib/expressions'
 import { time, took } from '../lib/format'
 import { layout } from '../lib/graph'
-import type { Run } from '../lib/types'
+import type { Run, Undo } from '../lib/types'
 import { describe, useLoad, usePoll } from '../lib/useLoad'
 
 export const isOver = (run: Run) => run.run.status === 'succeeded' || run.run.status === 'parked'
@@ -32,6 +33,13 @@ export function RunPage() {
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>([])
   const [replaying, setReplaying] = useState(false)
   usePoll(run !== null && !isOver(run), 1000, useCallback(() => reload(), [reload]))
+
+  const over = run !== null && isOver(run)
+  const undo = useLoad<Undo | null>(() => (over ? api.undo(id) : Promise.resolve(null)), [id, over])
+  const [previewing, setPreviewing] = useState(false)
+  const [sending, setSending] = useState(false)
+  const undoStatus = undo.data?.status ?? null
+  usePoll(undoStatus === 'queued' || undoStatus === 'running', 1000, useCallback(() => undo.reload(), [undo.reload]))
 
   const loaded = run?.run.id
   useEffect(() => {
@@ -57,7 +65,19 @@ export function RunPage() {
     }
   }
 
-  const problem = error ?? catalog.error
+  const act = async (request: () => Promise<Undo>) => {
+    setSending(true)
+    try {
+      undo.setData(await request())
+    } catch (e) {
+      setError(describe(e))
+      undo.reload()
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const problem = error ?? catalog.error ?? undo.error
   if (!run || !info) {
     return <main className="page">{problem ? <Notice>{problem}</Notice> : <p className="muted">Loading…</p>}</main>
   }
@@ -72,7 +92,14 @@ export function RunPage() {
         {run.run.workflowId ? <Link to={`/workflows/${run.run.workflowId}`}>{run.run.workflow}</Link> : <span>{run.run.workflow}</span>}
         <Status status={run.run.status} />
         <span className="muted end">{time(run.run.createdAt)}, took {took(run.run.createdAt, run.run.finishedAt)}</span>
-        {run.run.status === 'parked' && (
+        {undo.data && undoStatus === null && undo.data.items.length > 0 && (
+          <button onClick={() => {
+            setPreviewing(true)
+            setNodes((all) => all.map((n) => ({ ...n, selected: false })))
+          }}><Undo2 size={15} /> Undo…</button>
+        )}
+        {/* not offered until it is known that no undo was asked for */}
+        {run.run.status === 'parked' && undo.data && undoStatus === null && (
           <button className="primary" disabled={replaying} onClick={() => void replay()}><RotateCcw size={15} /> Try again from the failed step</button>
         )}
       </header>
@@ -86,7 +113,11 @@ export function RunPage() {
             nodesDraggable={false} deleteKeyCode={null} />
         </div>
         <aside className="panel" aria-label="Details">
-          {selected === TRIGGER || !selected ? (
+          {!selected && undo.data && (undoStatus !== null || previewing) ? (
+            <UndoPanel undo={undo.data} busy={sending} onCancel={() => setPreviewing(false)}
+              onConfirm={() => void act(() => api.startUndo(id))}
+              onDecide={(action, decision) => void act(() => api.decideUndo(id, action, decision))} />
+          ) : selected === TRIGGER || !selected ? (
             <>
               <h2>Event</h2>
               <DataTree name="event" value={parseBody(run.body)} path={['trigger', 'body']} open />

@@ -154,11 +154,16 @@ public class RunStore {
 				.single();
 	}
 
-	void stepSucceeded(long runId, String nodeId, int item, Object output, boolean stops, String port) {
+	/** @param undoConnection the connection an undo of this step will use, or null */
+	void stepSucceeded(long runId, String nodeId, int item, Object output, boolean stops, String port,
+			String undoConnection) {
 		jdbc.sql("""
-				update run_step set status = 'succeeded', output = ?::jsonb, stops = ?, port = ?, finished_at = now()
+				update run_step set status = 'succeeded', output = ?::jsonb, stops = ?, port = ?, finished_at = now(),
+					done_order = nextval('run_step_done'),
+					-- the one there is now: another made later under the same name is not it
+					undo_connection = (select id from connection where name = ?)
 				where run_id = ? and node_id = ? and item = ?""")
-				.params(toJson(output), stops, port, runId, nodeId, item)
+				.params(toJson(output), stops, port, undoConnection, runId, nodeId, item)
 				.update();
 	}
 
@@ -225,9 +230,11 @@ public class RunStore {
 
 	/** @return the event of the run, if it was parked and is now queued */
 	Optional<Long> requeueParked(long runId) {
+		// locked first, so that the look for an undo below sees one that was just asked for
+		jdbc.sql("select id from run where id = ? for no key update").param(runId).query(Long.class).optional();
 		var eventId = jdbc.sql("""
 				update run set status = 'queued', finished_at = null
-				where id = ? and status = 'parked'
+				where id = ? and status = 'parked' and not exists (select 1 from undo where undo.run_id = run.id)
 				returning event_id""")
 				.param(runId)
 				.query(Long.class)

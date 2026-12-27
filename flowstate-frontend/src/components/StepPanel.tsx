@@ -135,7 +135,7 @@ export function StepPanel({ step, loop, taken, earlier, catalog, problems, sampl
         ) : type?.info.fields.map((field) => (field.kind === 'ADDRESS'
           ? <Address key={field.name} label={field.label} address={step.config[field.name]} />
           : <FieldInput key={field.name} value={step.config[field.name]}
-            field={field.kind === 'CONNECTION' ? { ...field, options: catalog.connections ?? [] }
+            field={field.kind === 'CONNECTION' || field.kind === 'UNDO' ? { ...field, options: catalog.connections ?? [] }
               : field.kind === 'WEBHOOK_SECRET' ? { ...field, options: webhookSecrets } : field}
             onChange={(value) => onChange(value === undefined ? without(field.name) : { ...step.config, [field.name]: value })} />
         ))}

@@ -3,7 +3,7 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 11 are built.** 302 server tests and 67 browser-side tests passed on
+Current state: **milestones 1 to 12 are built.** 317 server tests and 70 browser-side tests passed on
 2026-12-27.
 
 ---
@@ -804,13 +804,56 @@ restart while a run waited, an event for another order, the matching payment, an
 
 ---
 
-## 14. Testing
+## 14. Milestone 12: undoing a run
+
+### The logic
+
+A workflow that made three invoices by mistake can take them back. Each web request step may carry a
+second request that reverses it. From the run's page you press Undo, read what will be sent, and
+confirm. Requests go out newest first.
+
+Some things can't be taken back, such as an email, and the list says so.
+
+The rule behind the design: **never send the same undo twice without being asked.** Three outcomes
+are kept apart:
+
+| Outcome | Means | What happens next |
+|---|---|---|
+| Done | The other system accepted it | On to the next one |
+| Failed | It certainly did nothing: refused, or never sent | Stops. You can try again |
+| Unknown | It may or may not have acted | Stops. You look, and say which |
+
+### The technology
+
+The request is marked "sending" in the database **before** it goes out. If the app dies halfway, the
+mark is still there on restart, so the app knows not to guess.
+
+Nothing secret is stored. The list you see is written with `[secret]` where a key would be, and the
+real request is worked out again at the moment of sending, from the run's own saved copy of the
+workflow. That is also why editing a workflow doesn't change old runs.
+
+### The code
+
+| File | Job |
+|---|---|
+| [UndoPlan](src/main/java/com/example/flowstate/undo/UndoPlan.java) | Works out what an undo consists of |
+| [Undoer](src/main/java/com/example/flowstate/undo/Undoer.java) | Sends the requests one at a time |
+| [UndoService](src/main/java/com/example/flowstate/undo/UndoService.java) | Preview, confirm and your decisions |
+| [HttpStep](src/main/java/com/example/flowstate/engine/steps/HttpStep.java) | Sends it, and says whether a failure is certain |
+| [V11__undo.sql](src/main/resources/db/migration/V11__undo.sql) | The `undo`, `undo_action` and `undo_record` tables |
+
+Tried with the running app and a local stand-in: a preview, a refusal and a second try, and killing
+the app in the middle of a request. That request was not sent again.
+
+---
+
+## 15. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
 happen. There were 22 tests after milestone 1, 73 after milestone 2, 93 after milestone 3, 166 after
 milestone 4, 177 after milestone 5 (some file-reading tests were replaced) and 184 after milestone 6,
 plus 43 for the browser side. Milestone 7
-brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. Milestone 10 brought the server ones to 284, and milestone 11 to 302 and 67. The browser-side ones use a simulated browser, so they check behaviour, not looks.
+brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. Milestone 10 brought the server ones to 284, milestone 11 to 302 and 67, and milestone 12 to 317 and 70. The browser-side ones use a simulated browser, so they check behaviour, not looks.
 They cover forged signatures, oversized bodies, duplicates, rollback, retries, parking, replay,
 expressions and each step. The `http` tests run against a small local web server, and the email
 tests use a stand-in that records instead of sending.
@@ -825,7 +868,7 @@ milestone 5 it included upgrading a database that the milestone 4 app had writte
 
 ---
 
-## 15. Try it
+## 16. Try it
 
 1. Create `.env` as described in [README.md](README.md), start the app, open http://localhost:8080 and
    log in.
@@ -852,14 +895,14 @@ only, and you get `401`.
 
 ---
 
-## 16. Not built yet
+## 17. Not built yet
 
 - Putting it on a real server: everything is ready and was tried on this computer, but no server or
   domain has been set up.
 - Copying backups to another machine automatically.
 - Changing the encryption key without reconnecting everything.
 - Loops inside loops.
-- Undoing a run: milestone 12, next.
+- Undoing many runs at once, undoing by itself, or noticing that someone else edited a record.
 - Waiting for an event inside a loop, or one address shared by several workflows.
 - Real app connectors: milestone 13. Until then only the mock app uses OAuth2.
 - Slack allows one event URL per app, while there is one hook per workflow. Not handled yet.
@@ -882,3 +925,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Milestone 10: container image, production Compose file with HTTPS, sign-in limit, health check, parked-run email, deletion of old data, backups and restore |
 | 2026-12-27 | Plan: added wait for event (milestone 11) and undo a run (12); first real app and more apps moved to 13 and 14 |
 | 2026-12-27 | Milestone 11: `wait` step with `received` and `timeout` exits, signed event addresses, early events, run page shows what is awaited |
+| 2026-12-27 | Milestone 12: undo requests on `http` steps, preview and confirm, unknown outcomes left to the owner, record of who undid what |

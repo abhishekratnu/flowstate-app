@@ -1,0 +1,35 @@
+package com.example.flowstate.undo;
+
+import java.time.Duration;
+
+import com.github.kagkarlsson.scheduler.task.FailureHandler;
+import com.github.kagkarlsson.scheduler.task.Task;
+import com.github.kagkarlsson.scheduler.task.TaskDescriptor;
+import com.github.kagkarlsson.scheduler.task.helper.Tasks;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Configuration(proxyBeanMethods = false)
+class UndoConfig {
+
+	/** One job per run being undone. */
+	static final TaskDescriptor<Void> TASK = TaskDescriptor.of("undo-run");
+
+	@Bean
+	Task<Void> undoRunTask(Undoer undoer, UndoStore store, TransactionTemplate transaction) {
+		return Tasks.custom(TASK)
+				.onFailure(new FailureHandler.OnFailureRetryLater<>(Duration.ofMinutes(1)))
+				// safe to pick up again: what was being sent is found marked, and left to the owner
+				.onDeadExecutionRevive()
+				.execute((instance, context) -> {
+					var runId = Long.parseLong(instance.getId());
+					var status = undoer.work(runId);
+					// together, so that whoever sees it stopped can queue it again
+					return (complete, operations) -> transaction.executeWithoutResult(tx -> {
+						store.status(runId, status);
+						operations.remove();
+					});
+				});
+	}
+}

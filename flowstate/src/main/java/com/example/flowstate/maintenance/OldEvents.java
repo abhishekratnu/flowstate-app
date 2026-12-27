@@ -26,7 +26,10 @@ class OldEvents {
 	private static final String DELETE = """
 			delete from webhook_event where id in (
 				select event.id from webhook_event event left join run on run.event_id = event.id
-				where (run.status in ('succeeded', 'parked') and run.finished_at < ?)
+				where (run.status in ('succeeded', 'parked') and run.finished_at < ?
+						-- an undo that is not finished keeps its run; a finished one is kept from then on
+						and not exists (select 1 from undo where undo.run_id = run.id
+							and (undo.status <> 'done' or undo.finished_at >= ?)))
 					-- accepted before there were runs, and no longer queued
 					or (run.id is null and event.received_at < ? and not exists (select 1 from scheduled_tasks job
 						where job.task_name = 'run-workflow' and job.task_instance = event.id::text))
@@ -59,7 +62,7 @@ class OldEvents {
 		var total = 0;
 		int deleted;
 		do {
-			deleted = jdbc.sql(DELETE).params(before, before, BATCH).update();
+			deleted = jdbc.sql(DELETE).params(before, before, before, BATCH).update();
 			total += deleted;
 		}
 		while (deleted == BATCH);
