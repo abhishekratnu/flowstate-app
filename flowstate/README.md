@@ -1,0 +1,200 @@
+# Flowstate
+
+A small workflow automation tool. Rules and milestones are in `CLAUDE.md`.
+
+## Run
+
+Needs Java 21 and Docker.
+
+```sh
+cp .env.example .env      # then fill it in
+docker compose up -d
+set -a; source .env; set +a
+./mvnw spring-boot:run
+```
+
+Then open http://localhost:8080 and log in.
+
+The pages come from `../flowstate-frontend`, which must sit beside this folder. Maven builds it into
+the app, downloading its own copy of Node the first time. `-Dfrontend.skip=true` leaves it out.
+
+The app listens on 127.0.0.1 only. On a server, put a reverse proxy with HTTPS in front
+of it and have it send `X-Forwarded-Proto`, so the session cookie is marked `Secure`.
+
+`FLOWSTATE_DB_PASSWORD` takes effect when the database volume is first created.
+
+## Workflows
+
+Workflows are stored in the database and built in the browser:
+
+1. **New workflow.** Give it a name and choose its signing secret: a variable in `.env` whose name ends
+   in `_WEBHOOK_SECRET`. The Webhook step shows the address to send events to.
+2. **Listen for an event**, then trigger one in the other system. It is kept as the sample, even while
+   the workflow is off. Or type a sample in.
+3. **Add steps** by clicking or dragging them. Drag from the dot under a step to the dot above another to
+   connect them; select a connection and press Delete to remove it.
+4. **Fill in a step.** Click into a setting, then click a name under "Data you can use" to insert it.
+5. **Test this step**, or **Test run** for all of them. Both are real: requests are made and email is sent.
+6. **Switch it on.**
+
+A workflow that is off can be saved unfinished. One that is on is only saved without problems.
+
+To start from a file instead, copy `workflows.example.yaml` to `workflows.yaml`, set its `hook-id`, and set
+`FLOWSTATE_WORKFLOWS_FILE` and the workflow's secret in `.env`. At startup each workflow in the file
+is imported **once**, switched on. Later edits to the file are ignored: send it to
+`/api/workflows/import` to apply them.
+
+## API
+
+| Request | Does |
+|---|---|
+| `GET /api/workflows` | Lists them |
+| `POST /api/workflows` | Creates one, switched off, with a random hook address |
+| `GET`, `PUT`, `DELETE /api/workflows/{id}` | Reads, saves a new version, deletes |
+| `POST /api/workflows/{id}/enable`, `/disable` | Switches it on or off |
+| `GET /api/workflows/{id}/versions`, `/versions/{n}` | History |
+| `GET /api/workflows/{id}/export`, `/api/workflows/export` | YAML |
+| `POST /api/workflows/import` | YAML in: new names are created (off unless the file says `enabled: true`), known names get a new version |
+| `GET /api/catalog` | Kinds of step with their settings, and the names (never the values) of usable secrets |
+| `GET`, `PUT /api/workflows/{id}/sample` | The sample event; `PUT` it as `text/plain` |
+| `POST`, `DELETE /api/workflows/{id}/listen` | Waits up to 5 minutes for the next event and keeps it as the sample; stops waiting |
+| `POST /api/test-step` | Carries out one step of a draft, for real, without saving anything |
+| `POST /api/workflows/{id}/test-run` | Runs the saved workflow on the sample, even if it is off |
+| `GET /api/runs`, `/api/runs?workflowId=`, `/api/runs/{id}` | Run history |
+| `POST /api/runs/{id}/replay` | Continues a parked run |
+| `GET /api/csrf` | The token every change must send |
+
+A workflow to create:
+
+```json
+{"name": "greet", "connector": "generic", "secretEnv": "EXAMPLE_WEBHOOK_SECRET",
+ "nodes": [
+   {"id": "hello", "type": "set", "config": {"text": "hi {{trigger.body.name}}"}, "position": {"x": 0, "y": 0}},
+   {"id": "say", "type": "log", "config": {"message": "{{steps.hello.text}}"}}],
+ "edges": [{"from": "hello", "to": "say"}]}
+```
+
+`PUT` takes the same plus `version`, the one you started from; if someone saved since, you get 409.
+To go back, read an old version and `PUT` it. While a workflow is off, a save succeeds and `problems`
+lists what is still wrong, each with the node it is in. While it is on, a save with any problem is
+refused with 400, as is switching on or testing one. A graph that makes no sense, such as a circle, is
+always refused. An unauthenticated call gets 401. Send JSON as `application/json` and YAML as `application/yaml`;
+anything else gets 415.
+
+With `curl`, log in once, then send the token with each change:
+
+```bash
+set -a; source .env; set +a
+B=http://127.0.0.1:8080; J=$(mktemp)
+read -rs -p 'Password: ' PW; echo
+T=$(curl -s -c $J -b $J $B/login | sed -n 's/.*name="_csrf" type="hidden" value="\([^"]*\)".*/\1/p')
+curl -s -c $J -b $J $B/login --data-urlencode "username=$FLOWSTATE_OWNER_USERNAME" --data-urlencode "password=$PW" --data-urlencode "_csrf=$T"
+TOKEN=$(curl -s -c $J -b $J $B/api/csrf | sed 's/.*"token":"\([^"]*\)".*/\1/')
+curl -s -b $J $B/api/workflows
+curl -s -b $J -H "X-CSRF-TOKEN: $TOKEN" -H "Content-Type: application/yaml" $B/api/workflows/import --data-binary @workflows.yaml
+```
+
+Deleting a workflow keeps its run history, and runs already queued still finish.
+
+## Webhooks
+
+Send events to `POST /hooks/{hook-id}`. The `generic` connector expects
+[Standard Webhooks](https://www.standardwebhooks.com) headers: `webhook-id`, `webhook-timestamp`
+and `webhook-signature`.
+
+| Response | Meaning |
+|---|---|
+| 202 | Stored and queued, or this event ID was already received |
+| 401 | Bad signature, or timestamp more than 5 minutes off |
+| 404 | Unknown hook ID, or the workflow is switched off and not listening for a test event |
+| 413 | Body over 1 MB |
+| 503 | The server lacks the workflow's secret |
+
+## Steps
+
+A step has a `type`, settings under `with`, and optionally an `id` for later steps to refer to it
+(otherwise `step1`, `step2`, …). Steps run in the order written.
+
+| Type | Settings | Does |
+|---|---|---|
+| `log` | `message` (optional) | Writes a line to the application log |
+| `set` | any names and values | Outputs them |
+| `filter` | `when` | Ends the run successfully, without the later steps, unless `when` is true |
+| `http` | `url`, `method`, `headers`, `body` | Calls a web address and outputs `status` and `body` |
+| `email` | `to`, `subject`, `body` | Sends a plain-text email |
+| `delay` | `for` (`30s`, `10m`, `2h`, `1d`; up to 30 days) | Waits without holding a worker |
+| `if` | `when` | Leaves by `true` or `false` |
+| `switch` | `value`, `cases` (up to 20) | Leaves by the matching case, or `default` |
+| `loop` | `over`, `limit` (100, at most 1000) | Runs the steps on `each` once per item, then goes on |
+| `merge` | none | Outputs the results of the branches that reached it |
+
+`http`: the scheme, host and port of `url` must be written out, so event data can't choose where a
+request goes. Redirects aren't followed. Anything but a 2xx answer fails the step and is retried.
+The whole exchange has 30 seconds, and the answer is capped at 1 MB. `method` defaults to `POST`
+with a body and `GET` without.
+
+`email` needs the `FLOWSTATE_SMTP_*` and `FLOWSTATE_MAIL_FROM` settings in `.env.example`.
+STARTTLS is required unless `FLOWSTATE_SMTP_STARTTLS=false`.
+
+## Branches, loops and failures
+
+In the editor, arrows leave from a step's named exits. In a YAML file an edge names one with `port`:
+
+```yaml
+edges:
+  - {from: check, to: thank, port: 'true'}
+  - {from: check, to: remind, port: 'false'}
+```
+
+- **Branches** run independently: one that is waiting or being retried doesn't hold up the others.
+  A step with several arrows into it runs once they are all over, if at least one reached it. Reading
+  the result of a step on a branch that wasn't taken fails, unless wrapped in `default` or `exists`.
+- **Loops** work on one item at a time. Steps inside read `{{loop.item}}` and `{{loop.index}}`; steps
+  after it read `{{steps.NAME.results}}`, one entry per item. A list longer than the limit fails the
+  step rather than being cut. Loops can't be nested, and nothing outside a loop can lead into it.
+- **Error path:** every step has an `error` exit (the dot on its right). It is taken after the last
+  retry, the run goes on, and `{{steps.NAME.error}}` says what went wrong. Without one the run is
+  parked, after the other branches have finished.
+- **Failure workflow:** choose one under the Webhook step (`on-failure: <name>` in YAML). When a run is
+  parked it starts with the event `{"workflow", "runId", "errors": [{"step", "message"}]}`. It must be
+  switched on. A failure workflow's own failure starts nothing.
+
+## Expressions
+
+| Write | To get |
+|---|---|
+| `{{trigger.body.email}}` | A field of the event. A body that isn't JSON is one text, `{{trigger.body}}` |
+| `{{trigger.body.items[0].name}}`, `{{trigger.body['odd key']}}` | List items and unusual names |
+| `{{steps.order.customer}}` | The output of an earlier step |
+| `{{secret.NAME}}` | `FLOWSTATE_SECRET_NAME`, in `http` steps only |
+
+A value that is exactly one expression keeps its type; inside other text it becomes text. Reading a
+field that isn't there fails the step, unless wrapped in `default` or `exists`.
+
+Functions: `upper`, `lower`, `trim`, `length`, `json`, `join(list, separator)`,
+`default(value, fallback)`, `exists`, `equals`, `greaterThan`, `lessThan`, `contains`, `not`,
+`and`, `or`. They can be nested. Nothing else runs.
+
+Secrets are replaced with `[secret]` in everything an `http` step records.
+
+## Runs
+
+Each accepted event becomes a run, usually starting within a second.
+See the runs at http://localhost:8080/runs. Opening one shows it on the canvas; click a step for its result.
+
+- A run keeps the steps it was created with, even if the workflow changes later.
+- Each step is saved as it finishes. A failed step is retried after 30 seconds, 2 minutes,
+  10 minutes and 1 hour (`flowstate.retry-delays`), then the run is parked.
+- **Try again from the failed step** on a parked run gives the failed step a fresh set of attempts. Finished steps don't
+  run again.
+- If the app stops during a step, that step runs again, so a step can happen more than once.
+  It can take several minutes for the interrupted job to be picked up.
+
+## Test
+
+```sh
+./mvnw test               # both parts; needs Docker running
+```
+
+To work on the pages, start the app, then in `../flowstate-frontend` run `npm ci` once and `npm run dev`.
+Open http://localhost:5173: changes show at once. `npm test` runs only the frontend tests.

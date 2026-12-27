@@ -1,0 +1,282 @@
+package com.example.flowstate.engine;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import com.example.flowstate.workflow.Graph;
+import com.example.flowstate.workflow.WorkflowStore;
+
+import tools.jackson.databind.json.JsonMapper;
+
+/** Runs the steps of a run that have not yet succeeded, saving each as it finishes. */
+@Component
+class Engine {
+
+	/** What should happen to the job. */
+	sealed interface Outcome {
+	}
+
+	record Done() implements Outcome {
+	}
+
+	/** For a retry, or when a delay ends. */
+	record RunAgainAfter(Duration delay) implements Outcome {
+	}
+
+	record Park(long runId) implements Outcome {
+	}
+
+	private static final Logger LOG = LoggerFactory.getLogger(Engine.class);
+
+	private final RunStore runs;
+	private final WorkflowStore workflows;
+	private final StepRunner steps;
+	private final List<Duration> retryDelays;
+	private final JsonMapper json;
+	private final Clock clock;
+
+	Engine(RunStore runs, WorkflowStore workflows, StepRunner steps,
+			@Value("${flowstate.retry-delays}") List<Duration> retryDelays, JsonMapper json, Clock clock) {
+		this.json = json;
+		this.clock = clock;
+		this.runs = runs;
+		this.workflows = workflows;
+		this.steps = steps;
+		this.retryDelays = List.copyOf(retryDelays);
+	}
+
+	Outcome execute(long eventId) {
+		var run = runs.findByEvent(eventId).or(() -> createMissingRun(eventId)).orElse(null);
+		if (run == null || run.status().equals("succeeded")) {
+			return new Done();
+		}
+		runs.setStatus(run.id(), "running");
+		var body = runs.triggerBody(eventId);
+		var walk = new Walk(run, body, steps.parse(body), runs.progress(run.id()));
+		var inLoops = new HashSet<String>();
+		for (var node : run.graph().nodes()) {
+			if (node.type().equals("loop")) {
+				inLoops.addAll(Graph.loopBody(node.id(), run.graph().edges()));
+			}
+		}
+		var outside = run.graph().inOrder().stream().filter(node -> !inLoops.contains(node.id())).toList();
+		walk.through(outside, -1, new HashMap<>(), new HashMap<>(), null);
+
+		// anything still to come matters more than what has failed for good
+		if (walk.wakeIn != null) {
+			runs.setStatus(run.id(), walk.delaying ? "waiting" : "retrying");
+			return new RunAgainAfter(walk.wakeIn);
+		}
+		if (walk.failed) {
+			return new Park(run.id());
+		}
+		runs.setStatus(run.id(), "succeeded");
+		return new Done();
+	}
+
+	/** The exit a finished step left by. A step that was left out, or stopped the run there, took none. */
+	private record Exit(boolean taken, String port) {
+		static final Exit NONE = new Exit(false, null);
+	}
+
+	/** One pass over the graph, doing whatever can be done now. */
+	private class Walk {
+
+		private final RunStore.Run run;
+		private final byte[] body;
+		private final Object event;
+		private final Map<RunStore.StepKey, RunStore.Progress> progress;
+		// one more attempt than there are delays between them
+		private final int maxAttempts = retryDelays.size() + 1;
+
+		/** How long until something can go on, or null. */
+		private Duration wakeIn;
+		/** Whether a delay step is among what is being waited for. */
+		private boolean delaying;
+		/** Whether a step has failed with no attempts left and no error path. */
+		private boolean failed;
+
+		Walk(RunStore.Run run, byte[] body, Object event, Map<RunStore.StepKey, RunStore.Progress> progress) {
+			this.run = run;
+			this.body = body;
+			this.event = event;
+			this.progress = progress;
+		}
+
+		/**
+		 * Branches do not hold each other up: a step that cannot finish only holds back the steps after it.
+		 *
+		 * @param nodes in an order where each comes after those leading to it
+		 * @param item the loop item being worked on, or -1
+		 * @param exits of the steps finished so far, added to as this goes
+		 * @return whether every node is finished with
+		 */
+		boolean through(List<Graph.Node> nodes, int item, Map<String, Exit> exits, Map<String, Object> outputs,
+				Map<String, Object> loop) {
+			var complete = true;
+			for (var node : nodes) {
+				var incoming = run.graph().edges().stream().filter(e -> e.to().equals(node.id())).toList();
+				if (incoming.stream().anyMatch(e -> !exits.containsKey(e.from()))) {
+					complete = false;
+					continue;
+				}
+				var followed = incoming.stream().filter(e -> {
+					var exit = exits.get(e.from());
+					return exit.taken() && Objects.equals(exit.port(), e.port());
+				}).toList();
+				if (!incoming.isEmpty() && followed.isEmpty()) {
+					exits.put(node.id(), Exit.NONE);
+					continue;
+				}
+				var inputs = new LinkedHashMap<String, Object>();
+				followed.stream().filter(e -> outputs.containsKey(e.from()))
+						.forEach(e -> inputs.put(e.from(), outputs.get(e.from())));
+				var exit = step(node, item, outputs, loop, inputs);
+				if (exit != null && node.type().equals("loop") && exit.taken() && exit.port() == null) {
+					exit = repeat(node, outputs) ? exit : null;
+				}
+				if (exit == null) {
+					complete = false;
+				}
+				else {
+					exits.put(node.id(), exit);
+				}
+			}
+			return complete;
+		}
+
+		/** Runs the loop's steps for one item after another, and then adds their results to its output. */
+		private boolean repeat(Graph.Node loop, Map<String, Object> outputs) {
+			var inside = Graph.loopBody(loop.id(), run.graph().edges());
+			var nodes = run.graph().inOrder().stream().filter(node -> inside.contains(node.id())).toList();
+			var ends = inside.stream()
+					.filter(id -> run.graph().edges().stream().noneMatch(e -> e.from().equals(id)))
+					.toList();
+			@SuppressWarnings("unchecked")
+			var output = new LinkedHashMap<>((Map<String, Object>) outputs.get(loop.id()));
+			var items = (List<?>) output.get("items");
+			var results = new ArrayList<Map<String, Object>>();
+			for (int i = 0; i < items.size(); i++) {
+				var data = new LinkedHashMap<String, Object>();
+				data.put("item", items.get(i));
+				data.put("index", i);
+				var exits = new HashMap<String, Exit>();
+				exits.put(loop.id(), new Exit(true, Graph.EACH));
+				var own = new HashMap<>(outputs);
+				// one at a time: the next item waits for this one
+				if (!through(nodes, i, exits, own, data)) {
+					return false;
+				}
+				var result = new LinkedHashMap<String, Object>();
+				ends.stream().filter(own::containsKey).forEach(id -> result.put(id, own.get(id)));
+				results.add(result);
+			}
+			output.put("results", results);
+			outputs.put(loop.id(), output);
+			return true;
+		}
+
+		/** @return the exit taken, or null if the step is not finished with */
+		private Exit step(Graph.Node node, int item, Map<String, Object> outputs, Map<String, Object> loop,
+				Map<String, Object> inputs) {
+			var before = progress.get(new RunStore.StepKey(node.id(), item));
+			var status = before == null ? "" : before.status();
+			if (status.equals("waiting")) {
+				var left = Duration.between(clock.instant(), before.resumeAt());
+				if (left.isPositive()) {
+					wake(left, true);
+					return null;
+				}
+				runs.waitOver(run.id(), node.id(), item);
+			}
+			if (status.equals("succeeded") || status.equals("waiting")) {
+				outputs.put(node.id(), json.readValue(before.output(), Object.class));
+				return before.stops() ? Exit.NONE : new Exit(true, before.port());
+			}
+			if (status.equals("failed")) {
+				if (before.handled()) {
+					outputs.put(node.id(), Map.of("error", before.error()));
+					return new Exit(true, Graph.ERROR);
+				}
+				if (before.resumeAt() != null) {
+					var left = Duration.between(clock.instant(), before.resumeAt());
+					if (left.isPositive()) {
+						wake(left, false);
+						return null;
+					}
+				}
+				else if (before.attempts() >= maxAttempts) {
+					failed = true;
+					return null;
+				}
+			}
+			var attempt = runs.startStep(run.id(), node, item);
+			if (attempt > maxAttempts) {
+				// every attempt was used up without a result: the process stopped during each
+				return giveUp(node, item, outputs, "stopped before finishing, too many times");
+			}
+			try {
+				var result = steps.run(node, run.workflow(), run.id(), body, event, outputs, loop, inputs);
+				if (result.waitFor() != null) {
+					runs.stepWaiting(run.id(), node.id(), item, result.output(), clock.instant().plus(result.waitFor()));
+					wake(result.waitFor(), true);
+					return null;
+				}
+				runs.stepSucceeded(run.id(), node.id(), item, result.output(), result.stops(), result.port());
+				// read back through JSON, so later steps see the same whether or not there was a pause
+				outputs.put(node.id(), json.readValue(json.writeValueAsString(result.output()), Object.class));
+				return result.stops() ? Exit.NONE : new Exit(true, result.port());
+			}
+			catch (Exception e) {
+				LOG.warn("run {}, {} failed on attempt {} of {}", run.id(), node.id(), attempt, maxAttempts, e);
+				if (attempt >= maxAttempts) {
+					return giveUp(node, item, outputs, StepRunner.describe(e));
+				}
+				var delay = retryDelays.get(attempt - 1);
+				runs.stepFailed(run.id(), node.id(), item, StepRunner.describe(e), clock.instant().plus(delay), false);
+				wake(delay, false);
+				return null;
+			}
+		}
+
+		private Exit giveUp(Graph.Node node, int item, Map<String, Object> outputs, String error) {
+			var handled = run.graph().edges().stream()
+					.anyMatch(e -> e.from().equals(node.id()) && Graph.ERROR.equals(e.port()));
+			runs.stepFailed(run.id(), node.id(), item, error, null, handled);
+			if (!handled) {
+				failed = true;
+				return null;
+			}
+			outputs.put(node.id(), Map.of("error", error));
+			return new Exit(true, Graph.ERROR);
+		}
+
+		private void wake(Duration in, boolean delay) {
+			wakeIn = wakeIn == null || in.compareTo(wakeIn) < 0 ? in : wakeIn;
+			delaying |= delay;
+		}
+	}
+
+	/** For an event that was queued before runs existed. */
+	private Optional<RunStore.Run> createMissingRun(long eventId) {
+		var workflow = runs.eventWorkflow(eventId).flatMap(workflows::findByName);
+		if (workflow.isEmpty()) {
+			LOG.warn("event {} has no run and its workflow no longer exists", eventId);
+		}
+		workflow.ifPresent(found -> runs.create(eventId, found.name(), found.graph()));
+		return runs.findByEvent(eventId);
+	}
+}

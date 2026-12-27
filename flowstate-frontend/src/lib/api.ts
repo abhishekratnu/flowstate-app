@@ -1,0 +1,95 @@
+import type {
+  Catalog, Draft, Problem, Run, RunSummary, Sample, Step, Edge, Summary, TestResult, Version, Workflow,
+} from './types'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly problems: Problem[]
+
+  constructor(status: number, problems: Problem[]) {
+    super(problems.map((p) => (p.node ? `${p.node}: ${p.message}` : p.message)).join('. '))
+    this.status = status
+    this.problems = problems
+  }
+}
+
+interface Csrf {
+  headerName: string
+  token: string
+}
+
+let csrf: Csrf | null = null
+
+async function fail(response: Response): Promise<never> {
+  if (response.status === 401) {
+    throw new ApiError(401, [{ node: null, message: 'You are signed out' }])
+  }
+  const body: unknown = await response.json().catch(() => null)
+  const errors = (body as { errors?: Problem[] } | null)?.errors
+  throw new ApiError(
+    response.status,
+    errors ?? [{ node: null, message: response.status === 404 ? 'Not found' : `The server answered ${response.status}` }],
+  )
+}
+
+async function send(method: string, path: string, body?: string, type = 'application/json'): Promise<Response> {
+  if (method === 'GET') {
+    const response = await fetch(path)
+    return response.ok ? response : fail(response)
+  }
+  for (let attempt = 0; ; attempt++) {
+    if (!csrf) {
+      const answer = await fetch('/api/csrf')
+      csrf = answer.ok ? ((await answer.json()) as Csrf) : await fail(answer)
+    }
+    const response = await fetch(path, {
+      method,
+      body,
+      headers: { [csrf.headerName]: csrf.token, ...(body === undefined ? {} : { 'Content-Type': type }) },
+    })
+    if (response.ok) {
+      return response
+    }
+    // signing in again changes the token
+    csrf = response.status === 403 || response.status === 401 ? null : csrf
+    if (response.status !== 403 || attempt > 0) {
+      return fail(response)
+    }
+  }
+}
+
+async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await send(method, path, body === undefined ? undefined : JSON.stringify(body))
+  return (await response.json()) as T
+}
+
+export const api = {
+  catalog: () => json<Catalog>('GET', '/api/catalog'),
+
+  workflows: () => json<Summary[]>('GET', '/api/workflows'),
+  workflow: (id: number) => json<Workflow>('GET', `/api/workflows/${id}`),
+  create: (draft: Draft) => json<Workflow>('POST', '/api/workflows', draft),
+  save: (id: number, version: number, draft: Draft) => json<Workflow>('PUT', `/api/workflows/${id}`, { version, ...draft }),
+  setEnabled: (id: number, on: boolean) => json<Workflow>('POST', `/api/workflows/${id}/${on ? 'enable' : 'disable'}`),
+  remove: async (id: number) => void (await send('DELETE', `/api/workflows/${id}`)),
+  versions: (id: number) => json<Version[]>('GET', `/api/workflows/${id}/versions`),
+  version: (id: number, version: number) => json<Workflow>('GET', `/api/workflows/${id}/versions/${version}`),
+  importYaml: async (yaml: string) =>
+    (await (await send('POST', '/api/workflows/import', yaml, 'application/yaml')).json()) as Summary[],
+
+  sample: (id: number) => json<Sample>('GET', `/api/workflows/${id}/sample`),
+  saveSample: async (id: number, body: string) =>
+    (await (await send('PUT', `/api/workflows/${id}/sample`, body, 'text/plain;charset=UTF-8')).json()) as Sample,
+  listen: (id: number) => json<Sample>('POST', `/api/workflows/${id}/listen`),
+  stopListening: (id: number) => json<Sample>('DELETE', `/api/workflows/${id}/listen`),
+
+  testStep: (test: { nodes: Step[]; edges: Edge[]; name: string; node: string; body: string; outputs: Record<string, unknown> }) =>
+    json<TestResult>('POST', '/api/test-step', test),
+  testRun: (id: number) => json<{ runId: number }>('POST', `/api/workflows/${id}/test-run`),
+
+  runs: (workflowId?: number) => json<RunSummary[]>('GET', `/api/runs${workflowId === undefined ? '' : `?workflowId=${workflowId}`}`),
+  run: (id: number) => json<Run>('GET', `/api/runs/${id}`),
+  replay: (id: number) => json<Run>('POST', `/api/runs/${id}/replay`),
+
+  signOut: async () => void (await send('POST', '/logout')),
+}

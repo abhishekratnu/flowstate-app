@@ -1,0 +1,228 @@
+package com.example.flowstate.engine;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import com.example.flowstate.expression.Template;
+import com.example.flowstate.workflow.Graph;
+
+import tools.jackson.databind.json.JsonMapper;
+
+/** Run history. Each call saves on its own unless the caller has a transaction. */
+@Repository
+public class RunStore {
+
+	public record Run(long id, long eventId, Long workflowId, String workflow, Graph graph, String status,
+			Instant createdAt, Instant finishedAt) {
+	}
+
+	/** @param item the loop item it worked on, or -1 outside a loop */
+	public record StepRun(String nodeId, int item, String type, String status, int attempts, String output,
+			String error, Instant startedAt, Instant finishedAt) {
+	}
+
+	private static final String SELECT_RUN = """
+			select id, event_id, workflow, graph::text as graph, status, created_at, finished_at,
+				(select workflow_id from webhook_event where webhook_event.id = run.event_id) as workflow_id
+			from run""";
+
+	private final JdbcClient jdbc;
+	private final JsonMapper json;
+
+	RunStore(JdbcClient jdbc, JsonMapper json) {
+		this.jdbc = jdbc;
+		this.json = json;
+	}
+
+	/** @return the ID of the run, or empty if the event already has one */
+	public Optional<Long> create(long eventId, String workflow, Graph graph) {
+		return jdbc.sql("""
+				insert into run (event_id, workflow, graph) values (?, ?, ?::jsonb)
+				on conflict (event_id) do nothing
+				returning id""")
+				.params(eventId, workflow, json.writeValueAsString(graph))
+				.query(Long.class)
+				.optional();
+	}
+
+	public Optional<Run> find(long runId) {
+		return jdbc.sql(SELECT_RUN + " where id = ?").param(runId).query(this::run).optional();
+	}
+
+	Optional<Run> findByEvent(long eventId) {
+		return jdbc.sql(SELECT_RUN + " where event_id = ?").param(eventId).query(this::run).optional();
+	}
+
+	/** Newest first. */
+	public List<Run> latest(int limit) {
+		return jdbc.sql(SELECT_RUN + " order by id desc limit ?").param(limit).query(this::run).list();
+	}
+
+	/** Newest first, whatever the workflow was called at the time. */
+	public List<Run> latestOf(long workflowId, int limit) {
+		var ofWorkflow = " where event_id in (select id from webhook_event where workflow_id = ?)";
+		return jdbc.sql(SELECT_RUN + ofWorkflow + " order by id desc limit ?")
+				.params(workflowId, limit)
+				.query(this::run)
+				.list();
+	}
+
+	/** In the order the steps were first started. */
+	public List<StepRun> steps(long runId) {
+		return jdbc.sql("""
+				select node_id, item, type, status, attempts, output::text as output, error, started_at, finished_at
+				from run_step where run_id = ? order by started_at, item, node_id""")
+				.param(runId)
+				.query((row, n) -> new StepRun(row.getString("node_id"), row.getInt("item"), row.getString("type"),
+						row.getString("status"), row.getInt("attempts"), row.getString("output"),
+						row.getString("error"), instant(row, "started_at"), instant(row, "finished_at")))
+				.list();
+	}
+
+	/** The body of the event that started the run. */
+	public byte[] triggerBody(long eventId) {
+		return jdbc.sql("select body from webhook_event where id = ?").param(eventId).query(byte[].class).single();
+	}
+
+	Optional<String> eventWorkflow(long eventId) {
+		return jdbc.sql("select workflow from webhook_event where id = ?").param(eventId)
+				.query(String.class).optional();
+	}
+
+	void setStatus(long runId, String status) {
+		jdbc.sql("""
+				update run set status = ?,
+					finished_at = case when ? in ('succeeded', 'parked') then now() end
+				where id = ?""")
+				.params(status, status, runId)
+				.update();
+	}
+
+	public Optional<Boolean> isFailureHandler(long runId) {
+		return jdbc.sql("select failure_handler from run where id = ?").param(runId).query(Boolean.class).optional();
+	}
+
+	public void markFailureHandler(long runId) {
+		jdbc.sql("update run set failure_handler = true where id = ?").param(runId).update();
+	}
+
+	record StepKey(String nodeId, int item) {
+	}
+
+	/** Where a step stands. {@code resumeAt} is set while it is waiting, or due to be tried again. */
+	record Progress(String status, int attempts, boolean stops, String port, boolean handled, Instant resumeAt,
+			String output, String error) {
+	}
+
+	/** For the steps started so far. */
+	Map<StepKey, Progress> progress(long runId) {
+		var progress = new HashMap<StepKey, Progress>();
+		jdbc.sql("""
+				select node_id, item, status, attempts, stops, port, handled, resume_at, output::text as output, error
+				from run_step where run_id = ?""")
+				.param(runId)
+				.query(row -> {
+					progress.put(new StepKey(row.getString("node_id"), row.getInt("item")),
+							new Progress(row.getString("status"), row.getInt("attempts"), row.getBoolean("stops"),
+									row.getString("port"), row.getBoolean("handled"), instant(row, "resume_at"),
+									row.getString("output"), row.getString("error")));
+				});
+		return progress;
+	}
+
+	/** @return how many times this node has now been started */
+	int startStep(long runId, Graph.Node node, int item) {
+		return jdbc.sql("""
+				insert into run_step (run_id, node_id, item, type, status, attempts) values (?, ?, ?, ?, 'running', 1)
+				on conflict (run_id, node_id, item) do update
+					set status = 'running', attempts = run_step.attempts + 1, error = null, finished_at = null,
+						resume_at = null
+				returning attempts""")
+				.params(runId, node.id(), item, node.type())
+				.query(Integer.class)
+				.single();
+	}
+
+	void stepSucceeded(long runId, String nodeId, int item, Object output, boolean stops, String port) {
+		jdbc.sql("""
+				update run_step set status = 'succeeded', output = ?::jsonb, stops = ?, port = ?, finished_at = now()
+				where run_id = ? and node_id = ? and item = ?""")
+				.params(toJson(output), stops, port, runId, nodeId, item)
+				.update();
+	}
+
+	void stepWaiting(long runId, String nodeId, int item, Object output, Instant resumeAt) {
+		jdbc.sql("""
+				update run_step set status = 'waiting', output = ?::jsonb, resume_at = ?
+				where run_id = ? and node_id = ? and item = ?""")
+				.params(toJson(output), resumeAt.atOffset(ZoneOffset.UTC), runId, nodeId, item)
+				.update();
+	}
+
+	void waitOver(long runId, String nodeId, int item) {
+		jdbc.sql("""
+				update run_step set status = 'succeeded', resume_at = null, finished_at = now()
+				where run_id = ? and node_id = ? and item = ?""")
+				.params(runId, nodeId, item)
+				.update();
+	}
+
+	/** Postgres cannot hold a NUL in JSON, and data from elsewhere may contain one. */
+	private String toJson(Object output) {
+		var clean = Template.mapStrings(output, text -> text.replace("\0", ""), text -> text.replace("\0", ""));
+		return json.writeValueAsString(clean);
+	}
+
+	/**
+	 * @param retryAt when to try again, or null if it will not be
+	 * @param handled whether an error path takes over
+	 */
+	void stepFailed(long runId, String nodeId, int item, String error, Instant retryAt, boolean handled) {
+		jdbc.sql("""
+				update run_step set status = 'failed', error = ?, resume_at = ?, handled = ?, finished_at = now()
+				where run_id = ? and node_id = ? and item = ?""")
+				.params(error, retryAt == null ? null : retryAt.atOffset(ZoneOffset.UTC), handled, runId, nodeId, item)
+				.update();
+	}
+
+	/** @return the event of the run, if it was parked and is now queued */
+	Optional<Long> requeueParked(long runId) {
+		var eventId = jdbc.sql("""
+				update run set status = 'queued', finished_at = null
+				where id = ? and status = 'parked'
+				returning event_id""")
+				.param(runId)
+				.query(Long.class)
+				.optional();
+		if (eventId.isPresent()) {
+			jdbc.sql("""
+					update run_step set attempts = 0, resume_at = null
+					where (run_id = ? and status = 'failed' and not handled) or (run_id = ? and status = 'running')""")
+					.params(runId, runId)
+					.update();
+		}
+		return eventId;
+	}
+
+	private Run run(ResultSet row, int n) throws SQLException {
+		return new Run(row.getLong("id"), row.getLong("event_id"), row.getObject("workflow_id", Long.class),
+				row.getString("workflow"),
+				json.readValue(row.getString("graph"), Graph.class), row.getString("status"),
+				instant(row, "created_at"), instant(row, "finished_at"));
+	}
+
+	private static Instant instant(ResultSet row, String column) throws SQLException {
+		var value = row.getObject(column, OffsetDateTime.class);
+		return value == null ? null : value.toInstant();
+	}
+}

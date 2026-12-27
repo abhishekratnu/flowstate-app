@@ -1,0 +1,13 @@
+workflows:
+  - name: first
+    hook-id: test-hook-0000000000000000000000000000000000000001
+    connector: generic
+    secret-env: TEST_SECRET_FIRST
+    steps:
+      - type: log
+  - name: second
+    hook-id: test-hook-0000000000000000000000000000000000000002
+    connector: generic
+    secret-env: TEST_SECRET_SECOND
+    steps:
+      - type: log

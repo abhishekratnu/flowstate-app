@@ -1,0 +1,651 @@
+# Flowstate guide
+
+How this project works, explained for someone who knows nothing about it: the logic, the
+technology and the code. It is updated after every implementation (see the log at the end).
+
+Current state: **milestones 1 to 7 are built.** 199 server tests and 49 browser-side tests passed on
+2026-12-27.
+
+---
+
+## 1. The idea
+
+Flowstate is an automation tool: **"when something happens, do these things."** For example:
+*when an order comes in, send an email, then notify a chat.*
+
+| Word | Meaning |
+|---|---|
+| **Trigger** | The "when something happens" |
+| **Step** | One thing to do |
+| **Workflow** | A trigger plus its steps |
+| **Event** | One occurrence of the trigger, such as one particular order |
+| **Run** | One execution of the workflow for one event |
+| **Webhook** | Another system telling you something happened, by sending a message to a web address of yours |
+
+The central problem is **not losing work and not doing it twice**, while strangers on the
+internet can reach your address. Most of the design follows from that.
+
+Think of a post office counter. The clerk checks your parcel, stamps it, puts it on a shelf and
+gives you a receipt. Delivery happens later, by someone else.
+
+```
+Sender ──► Receiver ──► Database ──► Worker ──► Steps
+           (check)      (store +     (picks up
+              │          queue)       the job)
+              └──► replies "202 got it" immediately
+```
+
+---
+
+## 2. The building blocks
+
+| Tool | What it is | Why it is used |
+|---|---|---|
+| **Java 21** | The programming language | The chosen language |
+| **Spring Boot** | A framework that supplies the web server, security and wiring | So we write only our own logic |
+| **Maven** (`./mvnw`) | Downloads libraries, compiles, runs tests | [pom.xml](pom.xml) is its shopping list |
+| **Postgres** | The database | Everything that must survive a restart |
+| **Flyway** | Applies database changes in order | Every copy of the database ends up identical |
+| **db-scheduler** | A job queue stored in Postgres | No second system to run |
+| **React** | Builds web pages out of components, in the browser | The editor and the other pages |
+| **React Flow** | A canvas of boxes and arrows for React | So we don't write dragging and zooming ourselves |
+| **TypeScript** | JavaScript with types | Mistakes such as a misspelled field are caught before running |
+| **Vite**, **Vitest** | Turns the browser code into files to serve; runs its tests | The usual pair for React |
+| **SMTP** (Spring Mail) | The protocol for handing email to a mail server | The `email` step |
+| **Docker** | Runs software in isolated containers | Runs Postgres without installing it |
+| **Testcontainers** | Starts a throwaway Postgres for tests | Tests use a real database |
+
+Three Spring ideas that appear throughout the code:
+
+- A **bean** is an object Spring creates and manages.
+- **Annotations** such as `@Service` or `@Component` tell Spring "create one of these".
+- **Injection:** a class lists what it needs in its constructor, and Spring passes it in.
+
+### Where things live
+
+There are two folders side by side: `flowstate` (the server, this one) and `flowstate-frontend` (the
+pages). All Java code is under `src/main/java/com/example/flowstate/`.
+
+| Folder | Contains |
+|---|---|
+| `security/` | Login and access rules |
+| `webhook/` | Receiving and storing events |
+| `connector/` | The contract every app plug-in follows |
+| `connectors/` | The plug-ins, one folder per app |
+| `workflow/` | Stored workflows, validation, YAML, and the step graph |
+| `api/` | The REST API, and the address of each page |
+| `expression/` | The `{{...}}` language |
+| `engine/` | The worker, retries and replay |
+| `engine/steps/` | One class per kind of step |
+
+In `flowstate-frontend/src/`:
+
+| Folder | Contains |
+|---|---|
+| `pages/` | One file per page: workflow list, editor, run list, one run |
+| `components/` | Parts of pages: the canvas, the settings panels, the data tree |
+| `lib/` | Logic without any display: calls to the server, graph rules, expressions |
+
+---
+
+## 3. Milestone 1: the foundation and login
+
+**Logic:** before receiving anything, the app needs to start, have a database, and keep
+strangers out.
+
+### Database
+
+[compose.yaml](compose.yaml) tells Docker to run Postgres. At startup, Flyway runs the SQL files
+in `src/main/resources/db/migration` in number order and records which ones it has run. `V1`
+creates the job queue's table. An applied file is never edited; a new one is added.
+
+### Passwords
+
+The password is never stored. What is stored is a **bcrypt hash**, a one-way scramble. At login,
+Spring hashes what was typed and compares.
+
+[OwnerConfig.java](src/main/java/com/example/flowstate/security/OwnerConfig.java) reads the
+username and hash from **environment variables** (settings given to a program from outside, so
+secrets stay out of the code). If either is missing or malformed, the app refuses to start. The
+error never repeats the value.
+
+### Security rules
+
+[SecurityConfig.java](src/main/java/com/example/flowstate/security/SecurityConfig.java) denies by
+default:
+
+```java
+.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()  // errors keep their real status
+.requestMatchers("/hooks/**").permitAll()                  // webhooks: no login
+.anyRequest().authenticated())                             // everything else: login
+.csrf(csrf -> csrf.ignoringRequestMatchers("/hooks/**"))
+```
+
+**CSRF** is an attack where another website makes your logged-in browser send a request to your
+app. The defence is a secret token that only your own pages contain. Webhooks come from servers,
+not browsers, so they can't have that token and don't need it. They prove identity with a
+signature instead.
+
+The app listens only on `127.0.0.1` (the same machine). A public server needs an HTTPS proxy in
+front.
+
+---
+
+## 4. Milestone 2: receiving webhooks
+
+**Logic:** the hook address is public, so anyone can send to it. The app must answer: *is this
+really from my sender, is it recent, and have I seen it before?*
+
+### Signatures
+
+You and the sender share a secret. The sender runs the message and the secret through
+**HMAC-SHA256**, producing a fingerprint that can't be made without the secret. The app computes
+it too and compares.
+
+| Header | Purpose |
+|---|---|
+| `webhook-id` | Unique event number |
+| `webhook-timestamp` | When it was sent |
+| `webhook-signature` | Fingerprint of `id.timestamp.body` |
+
+This format is a public specification called **Standard Webhooks**, implemented in
+[StandardWebhooksVerifier.java](src/main/java/com/example/flowstate/connectors/generic/StandardWebhooksVerifier.java).
+
+| Attack | Defence |
+|---|---|
+| Forge a message | No secret, so no valid signature |
+| Change the body | The fingerprint no longer matches |
+| Resend a captured message later | Timestamps more than 5 minutes off are refused |
+| Resend it quickly with a new ID | The ID is part of what is signed |
+| Guess the signature by timing the replies | `MessageDigest.isEqual` takes the same time wherever the mismatch is |
+| Send a huge body to exhaust memory | Reading stops just past 1 MB |
+
+### The receiver, in order
+
+[WebhookController.java](src/main/java/com/example/flowstate/webhook/WebhookController.java):
+
+1. Is this hook ID known? If not, **404**.
+2. Is the body over 1 MB? **413**.
+3. Is the signature valid and fresh? If not, **401**.
+4. Store and queue, then **202** ("accepted").
+
+It verifies the **raw bytes** before anything parses them, because reformatting even one space
+would change the fingerprint.
+
+### The transaction
+
+A **transaction** makes several database writes succeed or fail together. Without one:
+
+- event saved, app crashes, job never queued: the work is silently lost;
+- job queued, event not saved: a job pointing at nothing.
+
+`@Transactional` on
+[EventIntake.java](src/main/java/com/example/flowstate/webhook/EventIntake.java) prevents both.
+
+**Duplicates:** senders retry when unsure you received something. The database has a
+`unique (workflow, event_id)` rule, and the insert says `on conflict do nothing`. A repeat gets a
+202 and creates nothing.
+
+### Workflows and connectors
+
+At this milestone a workflow was written in a YAML file (milestone 5 moved them into the
+database)
+([workflows.example.yaml](workflows.example.yaml)).
+The app reads it at startup and stops on any mistake, so problems show up immediately rather
+than when an event arrives.
+
+A **connector** is the plug-in for one app. The core only knows the
+[Connector](src/main/java/com/example/flowstate/connector/Connector.java) interface (a contract:
+"you must be able to verify webhooks"). Adding an app means adding a package, not editing the
+core. Today there is one, `generic`.
+
+---
+
+## 5. Milestone 3: running workflows
+
+**Logic:** events were waiting in the queue. Something has to carry them out, survive failures
+and show what happened.
+
+### The graph
+
+A workflow is stored as **nodes** (steps) and **edges** (arrows), which branching will need
+later. [Graph.java](src/main/java/com/example/flowstate/workflow/Graph.java) refuses cycles and
+unknown arrows, and works out an order where each step comes after those feeding it. For now the
+file's list becomes a straight line: `step1 → step2 → step3`.
+
+### Two new tables (`V3`)
+
+- `run`: one per event, with a **copy of the graph**. Editing the file doesn't change a run
+  already created.
+- `run_step`: one per started step, with status, attempts, output and error.
+
+The receiver saves **event, run and job** in one transaction.
+
+### The engine
+
+The worker checks the queue every second and hands each job to
+[Engine.java](src/main/java/com/example/flowstate/engine/Engine.java). Simplified:
+
+```java
+for (var node : run.graph().inOrder()) {
+    if (succeeded.contains(node.id())) continue;   // don't redo finished work
+    var attempt = runs.startStep(run.id(), node);  // count BEFORE running
+    try {
+        runs.stepSucceeded(..., run(node, context));
+    } catch (Exception e) {
+        runs.stepFailed(...);
+        // retry later, or give up and "park"
+    }
+}
+```
+
+- **Backoff:** waits grow between attempts (30 s, 2 min, 10 min, 1 h), giving a broken service
+  time to recover. That makes five attempts.
+- **Parked:** after the last failure the run waits for you.
+- **Replay:** resets the attempts and continues from the failed step
+  ([Replay.java](src/main/java/com/example/flowstate/engine/Replay.java)).
+- **Counting first:** if a step crashes the whole app each time, the count still rises, so it
+  can't loop forever.
+
+```
+queued ─► running ─► succeeded
+             │ ▲
+             ▼ │
+          retrying ─► parked ─► (replay) ─► queued
+```
+
+**A limit to understand:** if the app stops after a step did its work but before saving that
+fact, the step runs again. Steps happen **at least once**, not exactly once. This matters once
+steps send emails.
+
+### Steps and pages
+
+This milestone's only step was `log`, which proved the machinery worked. Milestone 4 added the
+useful ones.
+
+This milestone also had two simple pages, `/runs` and `/runs/{id}`, behind the login. Milestone 6
+replaced them with ones that draw the run on the canvas.
+
+---
+
+## 6. Milestone 4: moving data and doing things
+
+**Logic:** a run could happen, but the steps couldn't use what the event said, and could do
+nothing outside the app. Two things were needed: a way to *point at* data, and steps that *act*.
+
+### Expressions
+
+A step's settings are text with blanks to fill in:
+
+```yaml
+- id: order
+  type: set
+  with:
+    customer: "{{upper(trigger.body.name)}}"
+- type: email
+  with:
+    to: owner@example.com
+    subject: "Order from {{steps.order.customer}}"
+    body: "Thanks"
+```
+
+`trigger.body.name` is a **path**: start at the event, open `body`, take `name`.
+`steps.order.customer` reads what an earlier step produced. That is how data flows along.
+
+Why write our own small language instead of letting people write code? Code can do anything,
+including reading files or looping forever.
+[Template.java](src/main/java/com/example/flowstate/expression/Template.java) understands only
+paths, literal values and a fixed list of functions. It works in two stages:
+
+1. **Parse:** turn the text into a small tree (`upper` → path `trigger.body.name`). Anything
+   unknown is rejected here, when the app starts.
+2. **Evaluate:** walk the tree against the data of one run.
+
+Only the workflow's text is ever parsed. If an event *contains* `{{secret.X}}`, it is just those
+characters. This prevents **injection**: data being mistaken for instructions.
+
+A missing field is an error, not an empty string, so a typo can't silently send blank emails.
+
+### What a step is now
+
+Every step implements [Step.java](src/main/java/com/example/flowstate/engine/Step.java):
+
+| Method | Question it answers |
+|---|---|
+| `type()` | What is my name in the file? |
+| `info()` | What form should the editor show for me? (added in milestone 6) |
+| `validate(settings)` | Are these settings sensible? Asked at startup |
+| `run(context)` | Do the work |
+
+`run` returns a [StepResult](src/main/java/com/example/flowstate/engine/StepResult.java): the
+output, plus optionally "stop here" or "wait this long". Adding a kind of step means adding one
+class; the engine doesn't change.
+
+| Step | What it does |
+|---|---|
+| `log` | Writes a line to the app log |
+| `set` | Builds new data from old |
+| `filter` | Carries on only if a condition is true |
+| `http` | Calls another system's web address |
+| `email` | Sends a message through a mail server |
+| `delay` | Pauses the run |
+
+### Waiting without blocking
+
+The simple way to delay 10 minutes is to make a thread sleep. A **thread** is one of a limited
+number of workers, and a sleeping one does nothing else; a restart would also forget it.
+
+Instead the engine saves "this step is waiting until 14:10" in `run_step` (`V4` adds the columns),
+and reschedules the job for then. Nothing is held in memory.
+
+A filter that says no is saved too (`stops`), so a crash just afterwards can't let the later steps
+run by mistake.
+
+### Calling other systems safely
+
+[HttpStep.java](src/main/java/com/example/flowstate/engine/steps/HttpStep.java) sends requests to
+addresses, using data from strangers. The risk is **SSRF**: an attacker making your server call
+somewhere they choose, such as a private machine only your server can reach.
+
+| Risk | Defence |
+|---|---|
+| Event data picks the server | Scheme, host and port must be typed literally in the workflow |
+| Data adds `/` or `?` to reach another page | Values put into the URL are **percent-encoded** (`/` becomes `%2F`) |
+| Data uses `..` to climb up the path | Refused |
+| The server answers "go over there instead" | Redirects are not followed |
+| The server never finishes answering | 30 second limit on the whole exchange |
+| The server sends gigabytes | Reading stops at 1 MB |
+
+### Secrets
+
+An API usually wants a password-like **token**. Writing it in the workflow file would spread it
+around, so the file says `{{secret.CRM}}` and the value comes from the environment variable
+`FLOWSTATE_SECRET_CRM`. The prefix means a workflow can't read other variables, such as the
+database password.
+
+Secrets work only in `http`, because other steps would store or email them. Whatever that step
+records is **redacted**: the value is replaced by `[secret]`, even if the other server echoes it
+back. The match is exact, so a server that returns it transformed (say, base64) would not be caught.
+
+### Email
+
+[EmailStep.java](src/main/java/com/example/flowstate/engine/steps/EmailStep.java) refuses line
+breaks in the recipient and subject. Email headers are separated by line breaks, so otherwise data
+could add a hidden recipient. The workflow *can* take the recipient from the event; if it does,
+whoever can send events chooses who gets mail.
+
+Because steps run **at least once**, a crash at the wrong moment can send an email or an API call
+twice. A timeout can too: the other side may have done the work before we gave up.
+
+---
+
+## 7. Milestone 5: workflows in the database
+
+**Logic:** to change a workflow you had to edit a file and restart. A visual editor can't work
+like that. It needs to save and load workflows while the app runs, so they moved into the
+database, behind an **API**: web addresses meant for programs rather than people.
+
+### Three new tables (`V5`)
+
+| Table | Holds |
+|---|---|
+| `workflow` | Name, hook ID, on or off, current version number |
+| `workflow_version` | The full definition of every save, as JSON |
+| `imported_workflow` | Names already taken from the YAML file |
+
+Saving never overwrites: it adds a version. That gives you history, and a way back.
+
+A definition is **nodes** (each with a type, settings and a position on the canvas) and **edges**.
+The position does nothing when running; it is there so the editor can redraw your layout.
+
+### The layers
+
+```
+request ─► WorkflowController ─► WorkflowService ─► Validator
+           (web: JSON, status)   (rules, transaction)    (what is wrong?)
+                                        │
+                                        └──► WorkflowStore (SQL only)
+```
+
+Each has one job, so the startup file import can reuse the service without going through the web.
+
+### REST in one table
+
+| Verb | Meaning | Example |
+|---|---|---|
+| `GET` | Read | `/api/workflows/3` |
+| `POST` | Create, or do something | `/api/workflows/3/enable` |
+| `PUT` | Replace | `/api/workflows/3` |
+| `DELETE` | Remove | `/api/workflows/3` |
+
+The reply's **status code** says what happened: 200 or 201 fine, 400 your input is wrong, 401 not
+logged in, 403 missing CSRF token, 404 no such thing, 409 it clashes with what is stored, 415 the
+body is labelled as the wrong kind of content.
+
+### Validation
+
+[Validator.java](src/main/java/com/example/flowstate/workflow/Validator.java) collects **every**
+problem, each tagged with its node, so the editor can mark the right box. It checks names, the
+connector and secret, step types and settings, that edges join real steps without going round in
+a circle, and that expressions only read steps that lead to this one. A step on a side branch
+doesn't count, as it may not have run.
+
+A misspelled field is refused, not ignored.
+
+### Two people, one workflow
+
+Open a workflow in two tabs, save one, then the other: the second would silently erase the first.
+So a save states which version it started from, and is refused (409) if that is no longer current.
+This is called **optimistic locking**: nothing is locked while you edit; the clash is caught at
+the end.
+
+### Why events are now filed under an ID
+
+"Store each event once" used to mean once per workflow *name*. Renaming would then let an old
+event in again, so events are filed under the workflow's number, which never changes or gets
+reused.
+
+### The file's new role
+
+[FileImport.java](src/main/java/com/example/flowstate/workflow/FileImport.java) imports each
+workflow in the YAML file once. If the file stayed in charge, a restart would undo your edits or
+bring back what you deleted.
+
+---
+
+## 8. Milestone 6: the visual editor
+
+**Logic:** everything worked, but only for someone willing to write JSON. The goal was to build, test
+and switch on a workflow without touching a file.
+
+### Two programs, one address
+
+The editor is a program that runs **in your browser**. The server sends it once, as files, and after
+that they talk through the REST API from milestone 5.
+
+```
+Browser                               Server
+ React app  ── GET /api/workflows/3 ─►  WorkflowController
+ (draws,    ◄─ JSON ──────────────────
+  edits)    ── PUT /api/workflows/3 ─►  validates, saves a version
+```
+
+Maven builds the browser code and puts it inside the app, so there is still one thing to start and one
+login. [PageController.java](src/main/java/com/example/flowstate/api/PageController.java) answers every
+page address with the same file, and the program in it looks at the address to decide what to draw.
+
+### State: what the screen is made from
+
+In React you don't change the screen. You change the **state** (the data) and React redraws.
+[EditorPage.tsx](../flowstate-frontend/src/pages/EditorPage.tsx) holds the steps, the edges and the
+name. Nothing reaches the server until you save, so "Unsaved changes" is just a comparison between the
+state now and the state at the last save.
+
+### Forms that build themselves
+
+The editor contains no form for `email` or `http`. Each step describes its own settings in `info()`:
+
+```java
+Field.of("subject", "Subject", Kind.TEXT, true, "", "")
+```
+
+The editor asks for these descriptions (`/api/catalog`) and draws a text box, a list or a table for
+each. Adding a kind of step to the server is enough for it to appear in the editor with a form.
+
+### Picking data instead of typing it
+
+To offer `customer → email` for clicking, the editor needs an example event. **Listen for an event**
+keeps the next one that reaches the hook
+([Samples.java](src/main/java/com/example/flowstate/webhook/Samples.java)). This works while the workflow
+is off: the event is kept but not run. Its signature is checked as always, so a stranger can't supply it.
+
+Clicking a name writes its expression at the cursor. The rules are in
+[expressions.ts](../flowstate-frontend/src/lib/expressions.ts). Renaming a step also rewrites every
+expression that mentions it.
+
+### Testing
+
+| Button | What happens |
+|---|---|
+| **Test this step** | The server carries out that one step on the draft and returns the result. Nothing is stored |
+| **Test run** | Saves, then makes a normal run from the sample. The canvas asks for progress until it ends |
+
+Both are real: a test of `email` sends an email. Pretending would prove little.
+
+Both use the same code as live runs,
+[StepRunner.java](src/main/java/com/example/flowstate/engine/StepRunner.java), which was taken out of the
+engine for this. A test that used different code could pass while the real run fails.
+
+### Unfinished work
+
+Until now a workflow with any problem was refused. In an editor that would mean losing half-done work,
+so the rule became:
+
+| Workflow is | Saving with problems |
+|---|---|
+| Off | Allowed. The problems are listed, and marked on the canvas |
+| On | Refused, because events are arriving for it |
+
+Some things are always refused, such as a circle of steps, because they can't be stored sensibly. A
+workflow must be free of problems before it is switched on.
+
+### Secrets stay on the server
+
+The editor has to list the secrets you can choose, but only their **names** leave the server. For signing
+webhooks it offers only variables whose name ends in `_WEBHOOK_SECRET`. Trying it out showed why: an
+unrelated variable on the machine happened to look like a valid key and was offered too.
+
+---
+
+## 9. Milestone 7: branches, loops and failures
+
+**Logic:** every step ran, one after another. Real work has choices ("if paid, thank them, otherwise
+remind them"), repetition ("for each item") and things that go wrong.
+
+### Exits
+
+A step can have several **exits**, and each arrow remembers which one it leaves from (`port`). A
+finished step takes one: `true` or `false` for `if`, a case for `switch`, `error` after its last
+failure. The engine has one rule for all of them:
+
+> A step runs when everything leading to it is over, and **at least one** arrow into it was taken.
+
+A step with no arrow taken is left out, and so, by the same rule, is what follows only from it. This
+gives branching and merging without special cases.
+[Engine.java](src/main/java/com/example/flowstate/engine/Engine.java) walks the steps in order and
+notes the exit each took.
+
+### Independent branches
+
+"Parallel" means independent, not simultaneous: one worker does the steps in turn. But a branch that
+is waiting or due for a retry holds back only its own followers. So each step records **when** it
+should next be tried, and the job sleeps until the earliest of those times. A run is parked only when
+nothing else can still happen.
+
+### Loops
+
+The steps reachable from a loop's `each` exit are its **body**. The engine runs the body once per item,
+one item at a time, and keeps a row per step **and item** in `run_step` (`V7`). After a retry or a
+restart, finished items are not done again. A list over the limit is refused: silently skipping items
+would be worse than failing.
+
+The graph still has no cycles. A loop is the engine repeating a part of it, so a workflow can't run
+for ever.
+
+### Failures
+
+An **error path** is taken only after all retries. A **failure workflow** is a whole second workflow,
+started when a run is parked, in the same transaction
+([FailureWorkflow.java](src/main/java/com/example/flowstate/webhook/FailureWorkflow.java)). Its runs
+are marked so they never start another one: two workflows naming each other would otherwise loop.
+
+---
+
+## 10. Testing
+
+Tests are written **first**: code that states what should happen, then the code that makes it
+happen. There were 22 tests after milestone 1, 73 after milestone 2, 93 after milestone 3, 166 after
+milestone 4, 177 after milestone 5 (some file-reading tests were replaced) and 184 after milestone 6,
+plus 43 for the browser side. Milestone 7
+brought them to 199 and 49. Those use a simulated browser, so they check behaviour, not looks.
+They cover forged signatures, oversized bodies, duplicates, rollback, retries, parking, replay,
+expressions and each step. The `http` tests run against a small local web server, and the email
+tests use a stand-in that records instead of sending.
+
+Each milestone was also checked by running the built app and sending it real requests. For
+milestone 4 that used a local stand-in API and mail server, not real outside services. For
+milestone 5 it included upgrading a database that the milestone 4 app had written to.
+
+```bash
+./mvnw test
+```
+
+---
+
+## 11. Try it
+
+1. Create `.env` as described in [README.md](README.md), start the app, open http://localhost:8080 and
+   log in.
+2. Press **New workflow** and choose `EXAMPLE_WEBHOOK_SECRET` as the signing secret. Copy the address; the
+   long part after `/hooks/` is the hook ID. Press **Listen for an event**.
+3. In a second terminal, in the project folder, send a signed event. Replace `PASTE_HOOK_ID`:
+
+```bash
+set -a; source .env; set +a
+HOOK=PASTE_HOOK_ID
+BODY='{"hello":"world"}'; TS=$(date +%s); ID=evt_$TS
+KEY=$(echo "${EXAMPLE_WEBHOOK_SECRET#whsec_}" | base64 -d | xxd -p -c 256)
+SIG=$(printf '%s' "$ID.$TS.$BODY" | openssl dgst -sha256 -mac HMAC -macopt hexkey:$KEY -binary | base64)
+curl -i http://127.0.0.1:8080/hooks/$HOOK -H "webhook-id: $ID" -H "webhook-timestamp: $TS" -H "webhook-signature: v1,$SIG" -d "$BODY"
+```
+
+Expect `202`, and the event appears in the editor. Change one character of `BODY` in the `curl` line
+only, and you get `401`.
+
+4. Click **Set data**, press **Add**, name the value `greeting`, click into its value and then click
+   `hello` in the data below. Press **Test this step**.
+5. Add a **Log** step, press **Test run** and watch both steps turn green. Then switch the workflow on and
+   send the event again: it shows up under **Runs**.
+
+---
+
+## 12. Not built yet
+
+- Schedules, a "Run now" button and templates: milestone 8, next.
+- Loops inside loops.
+- Connecting real apps with OAuth: milestones 9 and 11. The OAuth library is installed but unused.
+- Slack allows one event URL per app, while there is one hook per workflow. Not handled yet.
+
+The full list is in [PLAN.md](PLAN.md).
+
+---
+
+## Log
+
+| Date | What changed |
+|---|---|
+| 2026-12-26 | Guide created, covering milestones 1 to 3 |
+| 2026-12-27 | Milestone 4: expressions, `set`, `filter`, `http`, `email`, `delay`, secrets |
+| 2026-12-27 | Milestone 5: workflows and versions in the database, REST API, YAML import and export |
+| 2026-12-27 | Milestone 6: visual editor in `flowstate-frontend`, sample events, step tests, test runs, unfinished drafts |
+| 2026-12-27 | Milestone 7: `if`, `switch`, `loop`, `merge`, independent branches, error paths, failure workflows |

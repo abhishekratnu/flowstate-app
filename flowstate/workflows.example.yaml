@@ -1,0 +1,38 @@
+# Copy to workflows.yaml (ignored by git) and set FLOWSTATE_WORKFLOWS_FILE to it.
+# Each workflow is imported once; after that the database is in charge (see the README).
+workflows:
+  - name: example
+    # openssl rand -hex 32
+    hook-id: replace-me
+    connector: generic
+    # Name of the environment variable holding the signing secret, never the secret itself.
+    secret-env: EXAMPLE_WEBHOOK_SECRET
+    steps:
+      # Put quotes around any value that starts with {{
+      - id: order
+        type: set
+        with:
+          customer: "{{default(trigger.body.name, 'someone')}}"
+      - type: log
+        with:
+          message: "order from {{steps.order.customer}}"
+
+      # More steps. Each is described in the README.
+      # - type: filter
+      #   with:
+      #     when: "{{greaterThan(trigger.body.total, 100)}}"
+      # - type: http
+      #   with:
+      #     url: https://api.example.com/orders/{{trigger.body.id}}
+      #     headers:
+      #       Authorization: Bearer {{secret.EXAMPLE_API}}   # FLOWSTATE_SECRET_EXAMPLE_API
+      #     body:
+      #       customer: "{{steps.order.customer}}"
+      # - type: delay
+      #   with:
+      #     for: 10m
+      # - type: email                                        # needs the FLOWSTATE_SMTP_* settings
+      #   with:
+      #     to: owner@example.com
+      #     subject: "New order from {{steps.order.customer}}"
+      #     body: "{{json(trigger.body)}}"

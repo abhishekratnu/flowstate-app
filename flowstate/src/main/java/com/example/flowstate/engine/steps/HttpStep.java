@@ -1,0 +1,295 @@
+package com.example.flowstate.engine.steps;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import com.example.flowstate.engine.Step;
+import com.example.flowstate.engine.StepContext;
+import com.example.flowstate.engine.StepInfo;
+import com.example.flowstate.engine.StepInfo.Field;
+import com.example.flowstate.engine.StepInfo.Kind;
+import com.example.flowstate.engine.StepResult;
+import com.example.flowstate.expression.Template;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Calls a web address. The scheme, host and port are written in the workflow, so event data cannot
+ * choose where a request goes. Redirects are not followed, for the same reason.
+ */
+@Component
+public class HttpStep implements Step {
+
+	/** Everything up to the path must be literal. */
+	private static final Pattern FIXED_START = Pattern.compile("https?://[^/?#{}@\\s\\\\]+(?=$|[/?#])");
+	private static final Pattern DOT_SEGMENT = Pattern.compile("(^|/)\\.{1,2}(/|$)");
+	private static final int ERROR_PREVIEW_CHARS = 200;
+
+	private final HttpClient client = HttpClient.newBuilder()
+			.followRedirects(HttpClient.Redirect.NEVER)
+			.version(HttpClient.Version.HTTP_1_1)
+			.connectTimeout(Duration.ofSeconds(10))
+			.build();
+	private final JsonMapper json;
+	private final Duration timeout;
+	private final int maxResponseBytes;
+
+	public HttpStep(JsonMapper json, @Value("${flowstate.http.timeout}") Duration timeout,
+			@Value("${flowstate.http.max-response-bytes}") int maxResponseBytes) {
+		this.json = json;
+		this.timeout = timeout;
+		this.maxResponseBytes = maxResponseBytes;
+	}
+
+	@Override
+	public String type() {
+		return "http";
+	}
+
+	@Override
+	public StepInfo info() {
+		return new StepInfo("HTTP request", "Call a web address", List.of(
+				new Field("method", "Method", Kind.CHOICE, false, "Left empty: POST with a body, GET without.", "",
+						List.of("GET", "POST", "PUT", "PATCH", "DELETE")),
+				Field.of("url", "URL", Kind.TEXT, true, "The host must be written out; data may only follow it.",
+						"https://api.example.com/orders/{{trigger.body.id}}"),
+				Field.of("headers", "Headers", Kind.PAIRS, false, "", ""),
+				Field.of("body", "Body", Kind.VALUE, false, "Text, or JSON to send data.",
+						"{\"email\": \"{{trigger.body.email}}\"}")), false);
+	}
+
+	@Override
+	public boolean allowsSecrets() {
+		return true;
+	}
+
+	@Override
+	public void validate(Map<String, Object> config) {
+		Settings.only(config, "method", "url", "headers", "body");
+		Settings.require(config, "url");
+		if (!(config.get("url") instanceof String url) || !FIXED_START.matcher(url).lookingAt()) {
+			throw new IllegalArgumentException(
+					"'url' must start with http:// or https:// and a host written out in full");
+		}
+		if (config.get("headers") != null && !(config.get("headers") instanceof Map)) {
+			throw new IllegalArgumentException("'headers' must be names and values");
+		}
+	}
+
+	@Override
+	public StepResult run(StepContext context) throws Exception {
+		// collects each secret as it is read, to remove it from whatever is kept
+		var secrets = new ArrayList<String>();
+		Function<String, Object> data = root -> {
+			var value = context.data().apply(root);
+			if (root.equals("secret") && value instanceof Map<?, ?> all) {
+				return watch(all, secrets);
+			}
+			return value;
+		};
+		try {
+			return StepResult.of(redactTree(send(context.config(), data), secrets));
+		}
+		catch (Exception e) {
+			// a new exception without the cause, so that neither history nor the log can hold a secret
+			var message = e instanceof IllegalArgumentException || e instanceof IOException
+					? e.getMessage() : e.toString();
+			var safe = redact(String.valueOf(message), secrets);
+			// cut only after the secrets are gone, or part of one could be left at the end
+			throw new IOException(safe.length() > ERROR_PREVIEW_CHARS ? safe.substring(0, ERROR_PREVIEW_CHARS) : safe);
+		}
+	}
+
+	private Map<String, Object> send(Map<String, Object> config, Function<String, Object> data) throws Exception {
+		validate(config);
+		var uri = uri((String) config.get("url"), data);
+		var body = config.get("body") == null ? null : Template.renderTree(config.get("body"), data);
+		var method = config.get("method") == null ? (body == null ? "GET" : "POST")
+				: String.valueOf(config.get("method")).toUpperCase(Locale.ROOT);
+
+		var request = HttpRequest.newBuilder(uri).timeout(timeout);
+		var hasContentType = false;
+		if (config.get("headers") instanceof Map<?, ?> headers) {
+			for (var header : headers.entrySet()) {
+				var name = String.valueOf(header.getKey());
+				hasContentType |= name.equalsIgnoreCase("Content-Type");
+				request.header(name, Template.asText(Template.renderTree(header.getValue(), data)));
+			}
+		}
+		if (body != null && !(body instanceof String) && !hasContentType) {
+			request.header("Content-Type", "application/json");
+		}
+		request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+				: HttpRequest.BodyPublishers.ofString(body instanceof String text ? text : json.writeValueAsString(body)));
+
+		var response = exchange(request.build());
+		var text = new String(response.body(), StandardCharsets.UTF_8);
+		var status = response.statusCode();
+		if (status < 200 || status >= 300) {
+			throw new IOException("HTTP %d from %s: %s".formatted(status, uri.getHost(), text));
+		}
+		Object answer = text;
+		if (response.headers().firstValue("Content-Type").orElse("").contains("json") && !text.isBlank()) {
+			try {
+				answer = json.readValue(text, Object.class);
+			}
+			catch (JacksonException e) {
+				// not what it claimed to be: keep it as text
+			}
+		}
+		return Map.of("status", status, "body", answer == null ? "" : answer);
+	}
+
+	private HttpResponse<byte[]> exchange(HttpRequest request) throws Exception {
+		var sending = client.sendAsync(request, info -> new Capped(maxResponseBytes));
+		try {
+			// the request's own timeout ends at the headers; this one covers the body too
+			return sending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+		}
+		catch (TimeoutException e) {
+			sending.cancel(true);
+			throw new IOException("no answer within " + timeout.toMillis() + " ms");
+		}
+		catch (ExecutionException e) {
+			for (var cause = e.getCause(); cause != null; cause = cause.getCause()) {
+				if (cause instanceof TooLarge) {
+					throw new IOException(cause.getMessage());
+				}
+			}
+			throw new IOException("request failed: " + e.getCause());
+		}
+	}
+
+	/** Values from the event are percent-encoded; secrets are the owner's and go in as they are. */
+	private static URI uri(String template, Function<String, Object> data) {
+		var start = FIXED_START.matcher(template);
+		start.lookingAt();
+		var rest = Template.parse(template.substring(start.end())).renderText(data,
+				(path, text) -> !path.isEmpty() && path.getFirst().equals("secret") ? text
+						: URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20"));
+		var uri = URI.create(start.group() + rest);
+		if (uri.getHost() == null) {
+			throw new IllegalArgumentException("'url' has no valid host");
+		}
+		if (uri.getPath() != null && DOT_SEGMENT.matcher(uri.getPath()).find()) {
+			throw new IllegalArgumentException("'url' must not contain . or .. as a path part");
+		}
+		return uri;
+	}
+
+	private static Map<String, Object> watch(Map<?, ?> all, List<String> used) {
+		return new java.util.AbstractMap<>() {
+			@Override
+			public boolean containsKey(Object key) {
+				return all.containsKey(key);
+			}
+
+			@Override
+			public Object get(Object key) {
+				var value = all.get(key);
+				if (value != null) {
+					used.add(value.toString());
+				}
+				return value;
+			}
+
+			@Override
+			public java.util.Set<Entry<String, Object>> entrySet() {
+				return java.util.Set.of();
+			}
+		};
+	}
+
+	private static Object redactTree(Object tree, List<String> secrets) {
+		return Template.mapStrings(tree, text -> redact(text, secrets), text -> redact(text, secrets));
+	}
+
+	private static String redact(String text, List<String> secrets) {
+		for (var secret : secrets) {
+			if (!secret.isEmpty()) {
+				text = text.replace(secret, "[secret]");
+			}
+		}
+		return text;
+	}
+
+	private static final class TooLarge extends RuntimeException {
+		TooLarge(int limit) {
+			super("the answer is larger than " + limit + " bytes");
+		}
+	}
+
+	/** Collects the body, giving up as soon as it passes the limit. */
+	private static final class Capped implements HttpResponse.BodySubscriber<byte[]> {
+
+		private final HttpResponse.BodySubscriber<byte[]> all = HttpResponse.BodySubscribers.ofByteArray();
+		private final int limit;
+		private Flow.Subscription subscription;
+		private long size;
+		private boolean refused;
+
+		Capped(int limit) {
+			this.limit = limit;
+		}
+
+		@Override
+		public void onSubscribe(Flow.Subscription subscription) {
+			this.subscription = subscription;
+			all.onSubscribe(subscription);
+		}
+
+		@Override
+		public void onNext(List<ByteBuffer> buffers) {
+			if (refused) {
+				return;
+			}
+			size += buffers.stream().mapToLong(ByteBuffer::remaining).sum();
+			if (size > limit) {
+				refused = true;
+				subscription.cancel();
+				all.onError(new TooLarge(limit));
+				return;
+			}
+			all.onNext(buffers);
+		}
+
+		@Override
+		public void onError(Throwable error) {
+			all.onError(error);
+		}
+
+		@Override
+		public void onComplete() {
+			if (!refused) {
+				all.onComplete();
+			}
+		}
+
+		@Override
+		public CompletionStage<byte[]> getBody() {
+			return all.getBody();
+		}
+	}
+}
