@@ -3,7 +3,7 @@ import {
   type Edge as FlowEdge, type Node as FlowNode, type NodeProps, type ReactFlowProps,
 } from '@xyflow/react'
 import {
-  CalendarClock, Clock, Filter, GitBranch, GitMerge, Globe, Mail, MousePointerClick, Play, Puzzle, Repeat, ScrollText,
+  CalendarClock, Clock, Filter, GitBranch, GitMerge, Hourglass, Globe, Mail, MousePointerClick, Play, Puzzle, Repeat, ScrollText,
   Split, TextCursorInput, TriangleAlert, Webhook, type LucideIcon,
 } from 'lucide-react'
 import { createContext, Fragment, memo, useContext, useEffect } from 'react'
@@ -33,7 +33,7 @@ export const CanvasContext = createContext<CanvasInfo | null>(null)
 
 const ICONS: Record<string, LucideIcon> = {
   set: TextCursorInput, filter: Filter, http: Globe, email: Mail, delay: Clock, log: ScrollText,
-  if: GitBranch, switch: Split, loop: Repeat, merge: GitMerge,
+  if: GitBranch, switch: Split, loop: Repeat, merge: GitMerge, wait: Hourglass,
 }
 
 export function StepIcon({ type }: { type: string }) {
@@ -45,6 +45,9 @@ function summary(catalog: Catalog, type: string, config: Config): string {
   const info = catalog.steps.find((s) => s.type === type)?.info
   if (info?.freeForm) {
     return Object.keys(config).join(', ')
+  }
+  if (type === 'wait') {
+    return config.match && config.equals ? `${toText(config.match)} = ${toText(config.equals)}` : ''
   }
   const first = info?.fields.find((f) => f.required && config[f.name] !== undefined)
     ?? info?.fields.find((f) => config[f.name] !== undefined)

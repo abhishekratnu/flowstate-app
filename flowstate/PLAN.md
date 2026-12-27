@@ -31,8 +31,8 @@ update the README, commit. Large milestones may take more than one session.
 | 8 | Schedule and manual triggers, templates | Done |
 | 9 | Connections: OAuth2 and API keys | Done |
 | 10 | Deployment and hardening | Done |
-| 11 | Wait for event | Next |
-| 12 | Undo a run | |
+| 11 | Wait for event | Done |
+| 12 | Undo a run | Next |
 | 13 | First real app, polling triggers | |
 | 14 | More apps | |
 
@@ -110,6 +110,10 @@ update the README, commit. Large milestones may take more than one session.
 - A waiting run holds no worker and survives restarts. An event that arrives shortly before the wait
   starts is not lost. Exactly one exit is taken, and a duplicate never resumes a run twice.
 - The run page shows what is awaited and until when. Not inside loops in this version.
+
+Decided: every run matching an event goes on; an event received before the deadline wins; events are
+accepted while the workflow is off; "Test this step" does not wait and a test run waits at most 5
+minutes; one address per wait step.
 
 **Done when:** "send invoice, wait up to 3 days for a payment with the same `order_id`, then thank or
 remind" works against a local mock server.

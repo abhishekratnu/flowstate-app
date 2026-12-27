@@ -2,7 +2,9 @@ package com.example.flowstate.workflow;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -52,6 +54,7 @@ public class WorkflowService {
 		}
 	}
 
+	private static final Pattern ADDRESS = Pattern.compile("[0-9a-f]{64}");
 	private static final Pattern HOOK_ID = Pattern.compile("[A-Za-z0-9_-]{32,128}");
 
 	private final WorkflowStore store;
@@ -70,12 +73,13 @@ public class WorkflowService {
 	public Workflow create(WorkflowDraft draft) {
 		var definition = checkedAsDraft(draft);
 		requireExists(draft);
-		return insert(definition, newHookId(), false);
+		return insert(addressed(definition, null), newHookId(), false);
 	}
 
 	@Transactional
 	public Workflow update(long id, int fromVersion, WorkflowDraft draft) {
-		var definition = locked(id).enabled() ? checked(draft) : checkedAsDraft(draft);
+		var existing = locked(id);
+		var definition = addressed(existing.enabled() ? checked(draft) : checkedAsDraft(draft), existing);
 		if (draft.onFailure() != null) {
 			if (draft.onFailure() == id) {
 				throw invalid(draft.name(), "a workflow cannot be its own failure workflow");
@@ -134,7 +138,8 @@ public class WorkflowService {
 		var saved = entries.stream().map(entry -> {
 			var existing = store.findByName(entry.name()).orElse(null);
 			if (existing == null) {
-				return insert(checked(entry.toDraft()), hookIdOf(entry), Boolean.TRUE.equals(entry.enabled()));
+				return insert(addressed(checked(entry.toDraft()), null), hookIdOf(entry),
+						Boolean.TRUE.equals(entry.enabled()));
 			}
 			if (entry.hookId() != null && !entry.hookId().equals(existing.hookId())) {
 				throw invalid(entry.name(), "hook-id cannot be changed");
@@ -157,12 +162,47 @@ public class WorkflowService {
 			if (!store.markImported(entry.name()) || store.findByName(entry.name()).isPresent()) {
 				continue;
 			}
-			var workflow = insert(checked(entry.toDraft()), hookIdOf(entry), !Boolean.FALSE.equals(entry.enabled()));
+			var workflow = insert(addressed(checked(entry.toDraft()), null), hookIdOf(entry), !Boolean.FALSE.equals(entry.enabled()));
 			store.adoptEvents(workflow.id(), workflow.name());
 			imported.add(workflow.name());
 		}
 		entries.stream().filter(entry -> imported.contains(entry.name())).forEach(this::linkFailureWorkflow);
 		return imported;
+	}
+
+	/**
+	 * Gives every wait step an address of its own, which senders keep: one that was given is left if no
+	 * one else has it, and one that was left out is taken from the version before.
+	 *
+	 * @param before the workflow being changed, or null for a new one
+	 */
+	private WorkflowStore.Definition addressed(WorkflowStore.Definition definition, Workflow before) {
+		var taken = new HashSet<String>();
+		var nodes = definition.graph().nodes().stream().map(node -> {
+			if (!"wait".equals(node.type())) {
+				return node;
+			}
+			var address = node.config().get("address") instanceof String given ? given : previousAddress(before, node);
+			if (address == null || !ADDRESS.matcher(address).matches() || !taken.add(address)
+					|| store.addressUsedElsewhere(address, before == null ? 0 : before.id())) {
+				address = newHookId();
+				taken.add(address);
+			}
+			var config = new LinkedHashMap<>(node.config());
+			config.put("address", address);
+			return new Graph.Node(node.id(), node.type(), config, node.position());
+		}).toList();
+		return new WorkflowStore.Definition(definition.name(), definition.connector(), definition.secretEnv(),
+				new Graph(nodes, definition.graph().edges()), definition.onFailure(), definition.trigger());
+	}
+
+	private static String previousAddress(Workflow before, Graph.Node node) {
+		return before == null ? null : before.graph().nodes().stream()
+				.filter(old -> old.id().equals(node.id()) && "wait".equals(old.type()))
+				.map(old -> (String) old.config().get("address"))
+				.filter(Objects::nonNull)
+				.findFirst()
+				.orElse(null);
 	}
 
 	private void linkFailureWorkflow(WorkflowFile.Entry entry) {

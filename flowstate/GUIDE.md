@@ -3,7 +3,7 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 10 are built.** 284 server tests and 64 browser-side tests passed on
+Current state: **milestones 1 to 11 are built.** 302 server tests and 67 browser-side tests passed on
 2026-12-27.
 
 ---
@@ -765,13 +765,52 @@ broken file. Not tried: a public certificate, which needs a real domain.
 
 ---
 
-## 13. Testing
+## 13. Milestone 11: waiting for an event
+
+### The logic
+
+Until now a run could only pause for a fixed time. Now it can pause until something happens: send an
+invoice, then wait for the payment. It goes on by the **received** exit when a matching event arrives,
+or by the **timeout** exit when the deadline passes.
+
+A matching event is one whose chosen field equals a value from the run, such as the order number.
+If two runs wait for the same value, both go on.
+
+### The technology
+
+A wait step has its own secret web address, signed for like a trigger's. Nothing sits and waits: the
+run is saved in the database with a deadline, and its job sleeps. An arriving event wakes the job.
+
+Two awkward moments are handled with a database lock per address:
+
+- **The event beats the run to it.** Every valid event is stored, so a run that starts waiting a
+  moment later still finds it. Events from before the run began are ignored.
+- **The event and the deadline collide.** Only one side holds the lock at a time, and a wait's exit
+  is written once. An event received before the deadline wins.
+
+### The code
+
+| File | Job |
+|---|---|
+| [WaitStep](src/main/java/com/example/flowstate/engine/steps/WaitStep.java) | The step and its settings |
+| [Waits](src/main/java/com/example/flowstate/waiting/Waits.java) | Starting a wait, receiving events, choosing the exit |
+| [Engine](src/main/java/com/example/flowstate/engine/Engine.java) | Holds the run and carries on by the chosen exit |
+| [V10__wait.sql](src/main/resources/db/migration/V10__wait.sql) | The `wait_event` and `run_wait` tables |
+
+Events sent to waits are deleted after the same 30 days as other old data.
+
+Tried with the running app and a local stand-in for the invoice service: a test of the step, a
+restart while a run waited, an event for another order, the matching payment, and a timeout.
+
+---
+
+## 14. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
 happen. There were 22 tests after milestone 1, 73 after milestone 2, 93 after milestone 3, 166 after
 milestone 4, 177 after milestone 5 (some file-reading tests were replaced) and 184 after milestone 6,
 plus 43 for the browser side. Milestone 7
-brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. Milestone 10 brought the server ones to 284. The browser-side ones use a simulated browser, so they check behaviour, not looks.
+brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. Milestone 10 brought the server ones to 284, and milestone 11 to 302 and 67. The browser-side ones use a simulated browser, so they check behaviour, not looks.
 They cover forged signatures, oversized bodies, duplicates, rollback, retries, parking, replay,
 expressions and each step. The `http` tests run against a small local web server, and the email
 tests use a stand-in that records instead of sending.
@@ -786,7 +825,7 @@ milestone 5 it included upgrading a database that the milestone 4 app had writte
 
 ---
 
-## 14. Try it
+## 15. Try it
 
 1. Create `.env` as described in [README.md](README.md), start the app, open http://localhost:8080 and
    log in.
@@ -813,14 +852,15 @@ only, and you get `401`.
 
 ---
 
-## 15. Not built yet
+## 16. Not built yet
 
 - Putting it on a real server: everything is ready and was tried on this computer, but no server or
   domain has been set up.
 - Copying backups to another machine automatically.
 - Changing the encryption key without reconnecting everything.
 - Loops inside loops.
-- Waiting for an event: milestone 11, next. Undoing a run: milestone 12.
+- Undoing a run: milestone 12, next.
+- Waiting for an event inside a loop, or one address shared by several workflows.
 - Real app connectors: milestone 13. Until then only the mock app uses OAuth2.
 - Slack allows one event URL per app, while there is one hook per workflow. Not handled yet.
 
@@ -841,3 +881,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Milestone 9: connections by OAuth2 and API key, encrypted storage, `connection` in `http` steps, paused runs, connections page |
 | 2026-12-27 | Milestone 10: container image, production Compose file with HTTPS, sign-in limit, health check, parked-run email, deletion of old data, backups and restore |
 | 2026-12-27 | Plan: added wait for event (milestone 11) and undo a run (12); first real app and more apps moved to 13 and 14 |
+| 2026-12-27 | Milestone 11: `wait` step with `received` and `timeout` exits, signed event addresses, early events, run page shows what is awaited |

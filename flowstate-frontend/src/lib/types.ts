@@ -61,7 +61,7 @@ export interface Version {
   savedAt: string
 }
 
-export type FieldKind = 'TEXT' | 'LONG_TEXT' | 'CHOICE' | 'PAIRS' | 'VALUE' | 'LIST' | 'CONNECTION'
+export type FieldKind = 'TEXT' | 'LONG_TEXT' | 'CHOICE' | 'PAIRS' | 'VALUE' | 'LIST' | 'CONNECTION' | 'ADDRESS' | 'WEBHOOK_SECRET'
 
 export interface Field {
   name: string

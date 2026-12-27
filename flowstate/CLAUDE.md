@@ -61,7 +61,7 @@ One per session, tests first. Large ones may take more than one. Details are in 
 8. Schedule and manual triggers, templates (done)
 9. Connections: OAuth2 (against a local mock provider) and API keys (done)
 10. Deployment and hardening (done)
-11. Wait for event
+11. Wait for event (done)
 12. Undo a run
 13. First real app (not chosen yet), polling triggers
 14. More apps

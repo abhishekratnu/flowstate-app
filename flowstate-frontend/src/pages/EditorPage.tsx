@@ -109,7 +109,13 @@ export function Editor({ initial, catalog, initialSample, others }: {
     if (!dirty) return
     const answer = await api.save(saved.id, saved.version, draft)
     setSaved(answer)
-    setSavedText(draftText)
+    // the server gives each wait step its address: take those over without marking the draft as changed
+    const given = new Map(answer.nodes.filter((n) => n.type === 'wait').map((n) => [n.id, n.config.address]))
+    const addressed = <T extends Config>(id: string, config: T) =>
+      (given.has(id) ? { ...config, address: given.get(id) } : config)
+    setSavedText(JSON.stringify({ ...draft, nodes: draft.nodes.map((n) => ({ ...n, config: addressed(n.id, n.config) })) }))
+    setNodes((all) => all.map((n) => (n.type === 'step'
+      ? { ...n, data: { ...n.data, config: addressed(n.id, n.data.config) } } : n)))
     setProblems(answer.problems)
   }
 
@@ -231,12 +237,12 @@ export function Editor({ initial, catalog, initialSample, others }: {
     setProblems((all) => all.filter((p) => p.node === null || !ids.includes(p.node)))
   }
 
-  const testStep = async (id: string) => {
+  const testStep = async (id: string, waitSample?: string) => {
     setTesting(id)
     setMessage(null)
     try {
       const { nodes: draftNodes, edges: draftEdges } = draft
-      const result = await api.testStep({ name, nodes: draftNodes, edges: draftEdges, node: id, body: body ?? '', outputs })
+      const result = await api.testStep({ name, nodes: draftNodes, edges: draftEdges, node: id, body: body ?? '', outputs, waitSample })
       setResults((old) => ({ ...old, [id]: result }))
       if (result.error === null) setOutputs((old) => ({ ...old, [id]: result.output }))
     } catch (e) {
@@ -361,7 +367,8 @@ export function Editor({ initial, catalog, initialSample, others }: {
             catalog={catalog} problems={problems.filter((p) => p.node === step.id)}
             sample={body} outputs={outputs} result={results[step.id] ?? null} testing={testing !== null}
             onChange={(config) => setConfig(step.id, config)} onRename={(id) => rename(step.id, id)}
-            onTest={() => void testStep(step.id)}
+            webhookSecrets={catalog.webhookSecrets[trigger.connector ?? 'generic'] ?? catalog.webhookSecrets.generic ?? []}
+            onTest={(waitSample) => void testStep(step.id, waitSample)}
             onDelete={() => removeSteps([step.id], edges.filter((e) => e.from === step.id || e.to === step.id))} />
         ) : (
           <TriggerPanel hookPath={saved.hookPath} others={others} {...trigger} catalog={catalog} problems={general} sample={sample}

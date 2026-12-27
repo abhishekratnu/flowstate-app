@@ -84,6 +84,18 @@ class OldEventsTest {
 	}
 
 	@Test
+	void oldEventsSentToWaitsAreDeletedToo() {
+		jdbc.sql("delete from wait_event").update();
+		jdbc.sql("""
+				insert into wait_event (address, event_id, body, received_at)
+				values ('a', 'old', ''::bytea, now() - interval '31 days'), ('a', 'new', ''::bytea, now())""").update();
+
+		old.delete();
+
+		assertThat(jdbc.sql("select event_id from wait_event").query(String.class).list()).containsExactly("new");
+	}
+
+	@Test
 	void zeroDaysMeansKeepEverything() {
 		run("ancient", "succeeded", 4000);
 

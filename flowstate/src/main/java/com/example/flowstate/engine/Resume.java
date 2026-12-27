@@ -6,9 +6,10 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import com.example.flowstate.connection.ConnectionReady;
+import com.example.flowstate.waiting.WaitArrived;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 
-/** Lets the runs held by a connection go on, in the transaction that makes it work again. */
+/** Lets held runs go on, in the transaction that brings what they were held for. */
 @Component
 class Resume {
 
@@ -18,6 +19,12 @@ class Resume {
 	Resume(RunStore runs, SchedulerClient scheduler) {
 		this.runs = runs;
 		this.scheduler = scheduler;
+	}
+
+	/** One that is being worked on right now is left alone: the worker looks again when it is done. */
+	@EventListener
+	void on(WaitArrived arrived) {
+		scheduler.tryReschedule(RunJob.TASK.instance(Long.toString(arrived.runEventId())).build(), Instant.now());
 	}
 
 	@EventListener

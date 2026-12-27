@@ -14,6 +14,17 @@ import { describe, useLoad, usePoll } from '../lib/useLoad'
 
 export const isOver = (run: Run) => run.run.status === 'succeeded' || run.run.status === 'parked'
 
+/** What a run is held for, and until when. */
+function Waiting({ output }: { output: string }) {
+  const { address, match, equals, until } = JSON.parse(output) as Record<string, string>
+  return (
+    <p role="status" aria-label="Waiting for">
+      Waiting for an event where <code>{match}</code> is <code>{equals}</code>, until {time(until!)}.
+      Send it to <code className="address">{window.location.origin}{address}</code>
+    </p>
+  )
+}
+
 export function RunPage() {
   const id = Number(useParams().id)
   const catalog = useLoad(api.catalog, [])
@@ -79,6 +90,9 @@ export function RunPage() {
             <>
               <h2>Event</h2>
               <DataTree name="event" value={parseBody(run.body)} path={['trigger', 'body']} open />
+              {!selected && run.steps.filter((s) => s.type === 'wait' && s.status === 'waiting' && s.output !== null).map((s) => (
+                <Waiting key={s.nodeId} output={s.output!} />
+              ))}
               {!selected && run.steps.filter((s) => s.error).map((s) => (
                 <p key={`${s.nodeId}:${s.item}`} className="wrong-text"><code>{s.nodeId}</code>{s.item >= 0 && ` (item ${s.item + 1})`}: {s.error}</p>
               ))}
@@ -96,6 +110,7 @@ export function RunPage() {
                 </header>
                 <p className="muted">{step.attempts} {step.attempts === 1 ? 'attempt' : 'attempts'}, took {took(step.startedAt, step.finishedAt)}</p>
                 {step.error && <p className="wrong-text">{step.error}</p>}
+                {step.type === 'wait' && step.status === 'waiting' && step.output !== null && <Waiting output={step.output} />}
                 {step.output !== null && <DataTree name="result" value={JSON.parse(step.output)} path={['steps', step.nodeId]} open />}
               </Fragment>
             ))

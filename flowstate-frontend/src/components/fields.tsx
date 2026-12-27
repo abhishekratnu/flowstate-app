@@ -94,9 +94,9 @@ export function FieldInput({ field, value, onChange }: {
       <label htmlFor={id}>{field.label}{!field.required && <span className="muted"> optional</span>}</label>
       {field.kind === 'LIST' ? (
         <ListInput id={id} value={value} onChange={onChange} placeholder={field.placeholder} />
-      ) : field.kind === 'CHOICE' || field.kind === 'CONNECTION' ? (
+      ) : field.kind === 'CHOICE' || field.kind === 'CONNECTION' || field.kind === 'WEBHOOK_SECRET' ? (
         <select id={id} value={text} onChange={(e) => set(e.target.value)}>
-          <option value="">{field.kind === 'CONNECTION' ? 'None' : 'Automatic'}</option>
+          <option value="">{field.kind === 'CONNECTION' ? 'None' : field.kind === 'WEBHOOK_SECRET' ? 'Choose one' : 'Automatic'}</option>
           {/* one set by hand in a file may not be on the list */}
           {[...new Set([...field.options, ...(text ? [text] : [])])].map((o) => <option key={o}>{o}</option>)}
         </select>

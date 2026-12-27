@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.example.flowstate.connection.ReconnectNeeded;
+import com.example.flowstate.waiting.Waits;
 import com.example.flowstate.workflow.Graph;
 import com.example.flowstate.workflow.WorkflowStore;
 
@@ -49,6 +50,8 @@ class Engine {
 	record Park(long runId) implements Outcome {
 	}
 
+	/** The shortest sleep before looking at a wait again. */
+	private static final Duration SOON = Duration.ofMillis(200);
 	private static final Logger LOG = LoggerFactory.getLogger(Engine.class);
 
 	private final RunStore runs;
@@ -57,9 +60,11 @@ class Engine {
 	private final List<Duration> retryDelays;
 	private final JsonMapper json;
 	private final Clock clock;
+	private final Waits waits;
 
-	Engine(RunStore runs, WorkflowStore workflows, StepRunner steps,
+	Engine(Waits waits, RunStore runs, WorkflowStore workflows, StepRunner steps,
 			@Value("${flowstate.retry-delays}") List<Duration> retryDelays, JsonMapper json, Clock clock) {
+		this.waits = waits;
 		this.json = json;
 		this.clock = clock;
 		this.runs = runs;
@@ -209,6 +214,15 @@ class Engine {
 				Map<String, Object> inputs) {
 			var before = progress.get(new RunStore.StepKey(node.id(), item));
 			var status = before == null ? "" : before.status();
+			if (status.equals("waiting") && node.type().equals("wait")) {
+				var exit = resolved(node, item, outputs);
+				if (exit == null) {
+					// the database decides when it is due, and its clock may be a little behind
+					var left = Duration.between(clock.instant(), before.resumeAt());
+					wake(left.compareTo(SOON) > 0 ? left : SOON, true);
+				}
+				return exit;
+			}
 			if (status.equals("waiting")) {
 				var left = Duration.between(clock.instant(), before.resumeAt());
 				if (left.isPositive()) {
@@ -245,6 +259,18 @@ class Engine {
 			}
 			try {
 				var result = steps.run(node, run.workflow(), run.id(), body, event, outputs, loop, inputs);
+				if (result.await() != null) {
+					var deadline = waits.register(run.id(), node.id(), result.await());
+					var waiting = new LinkedHashMap<Object, Object>((Map<?, ?>) result.output());
+					waiting.put("until", deadline.toString());
+					runs.stepWaiting(run.id(), node.id(), item, waiting, deadline);
+					// the event may be here already
+					var exit = resolved(node, item, outputs);
+					if (exit == null) {
+						wake(Duration.between(clock.instant(), deadline), true);
+					}
+					return exit;
+				}
 				if (result.waitFor() != null) {
 					runs.stepWaiting(run.id(), node.id(), item, result.output(), clock.instant().plus(result.waitFor()));
 					wake(result.waitFor(), true);
@@ -270,6 +296,17 @@ class Engine {
 				wake(delay, false);
 				return null;
 			}
+		}
+
+		/** @return the exit of a wait that is over, or null */
+		private Exit resolved(Graph.Node node, int item, Map<String, Object> outputs) {
+			var resolution = waits.resolve(run.id(), node.id()).orElse(null);
+			if (resolution == null) {
+				return null;
+			}
+			runs.stepSucceeded(run.id(), node.id(), item, resolution.output(), false, resolution.port());
+			outputs.put(node.id(), json.readValue(json.writeValueAsString(resolution.output()), Object.class));
+			return new Exit(true, resolution.port());
 		}
 
 		private Exit giveUp(Graph.Node node, int item, Map<String, Object> outputs, String error) {

@@ -164,7 +164,7 @@ summary { cursor: pointer; }
 /* nodes */
 .tile { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: var(--ink); color: var(--on-ink); }
 .tile.set { background: light-dark(#dcebe5, #1f3d33); color: light-dark(#14573b, #8fdcb9); }
-.tile.filter, .tile.delay { background: light-dark(#f8e9c8, #42341a); color: light-dark(#6d4700, #f0c878); }
+.tile.filter, .tile.delay, .tile.wait { background: light-dark(#f8e9c8, #42341a); color: light-dark(#6d4700, #f0c878); }
 .tile.http, .tile.email { background: light-dark(#dbe7fb, #1f3357); color: light-dark(#174a9f, #a3c5ff); }
 .tile.if, .tile.switch, .tile.loop, .tile.merge { background: light-dark(#ece3f8, #32264a); color: light-dark(#56338f, #cdb4f5); }
 .tile.log { background: light-dark(#e6e8ee, #2d3442); color: light-dark(#434d61, #c0c8d6); }
@@ -184,6 +184,7 @@ summary { cursor: pointer; }
 .node-alert { flex: none; color: var(--bad); }
 .node > .status { position: absolute; right: 10px; top: 100%; margin-top: 4px; font-size: 12px; }
 .exit { position: absolute; top: calc(100% + 7px); transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; pointer-events: none; }
+.node:has(.exit) > .status { margin-top: 24px; }
 .react-flow__handle.error-exit { border-color: var(--bad); }
 .react-flow__edge.error-path .react-flow__edge-path { stroke: var(--bad); stroke-dasharray: 6 4; }
 .react-flow { --xy-background-color: var(--ground); --xy-edge-stroke: var(--muted); --xy-edge-stroke-selected: var(--accent); }
@@ -218,3 +219,5 @@ summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before { animation: none !important; transition: none !important; }
 }
+
+code.address { overflow-wrap: anywhere; }

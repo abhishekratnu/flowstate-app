@@ -32,6 +32,13 @@ class OldEvents {
 						where job.task_name = 'run-workflow' and job.task_instance = event.id::text))
 				limit ?)""";
 
+	private static final String DELETE_SENT_TO_WAITS = """
+			delete from wait_event where id in (
+				select event.id from wait_event event
+				where event.received_at < ? and not exists (select 1 from run_wait wait
+					where wait.event_ref = event.id and wait.outcome is null)
+				limit ?)""";
+
 	private final JdbcClient jdbc;
 	private final Duration retention;
 	private final Clock clock;
@@ -56,6 +63,9 @@ class OldEvents {
 			total += deleted;
 		}
 		while (deleted == BATCH);
+		while (jdbc.sql(DELETE_SENT_TO_WAITS).params(before, BATCH).update() == BATCH) {
+			// until none are left
+		}
 		if (total > 0) {
 			LOG.info("deleted {} events older than {} days", total, retention.toDays());
 		}

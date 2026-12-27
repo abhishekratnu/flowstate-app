@@ -105,6 +105,10 @@ public class Validator {
 		for (var node : nodes) {
 			checkNode(node, shapeIsSound ? ancestors(node.id(), parents) : null,
 					!shapeIsSound || inLoops.contains(node.id()), problems);
+			if ("wait".equals(node.type()) && node.config().get("secret-env") instanceof String secretEnv) {
+				// one that is not started by a webhook names no connector, and signs the generic way
+				checkSigning(Objects.requireNonNullElse(draft.connector(), "generic"), secretEnv, node.id(), problems);
+			}
 		}
 		if (shapeIsSound) {
 			checkExits(draft, problems);
@@ -122,6 +126,9 @@ public class Validator {
 			var body = Graph.loopBody(loop.id(), draft.edges());
 			inLoops.addAll(body);
 			for (var node : draft.nodes()) {
+				if (body.contains(node.id()) && "wait".equals(node.type())) {
+					problems.add(new Problem(node.id(), "a wait cannot be inside a loop", false));
+				}
 				if (body.contains(node.id()) && "loop".equals(node.type())) {
 					problems.add(new Problem(node.id(), "a loop cannot be inside another", false));
 				}
@@ -170,20 +177,25 @@ public class Validator {
 		if (!trigger.isWebhook()) {
 			return;
 		}
-		var connector = connectors.get(draft.connector());
+		checkSigning(draft.connector(), draft.secretEnv(), null, problems);
+	}
+
+	/** Events are only accepted if they can be verified. */
+	private void checkSigning(String connectorId, String secretEnv, String node, List<Problem> problems) {
+		var connector = connectors.get(connectorId);
 		if (connector == null) {
-			problems.add(new Problem(null, "unknown connector " + draft.connector(), false));
+			problems.add(new Problem(node, "unknown connector " + connectorId, false));
 		}
-		var secret = draft.secretEnv() == null ? null : environment.apply(draft.secretEnv());
+		var secret = secretEnv == null ? null : environment.apply(secretEnv);
 		if (!StringUtils.hasText(secret)) {
-			problems.add(new Problem(null, "environment variable " + draft.secretEnv() + " (secret-env) is not set", false));
+			problems.add(new Problem(node, "environment variable " + secretEnv + " (secret-env) is not set", false));
 		}
 		else if (connector != null) {
 			try {
 				connector.webhookVerifier().requireValidSecret(secret);
 			}
 			catch (IllegalArgumentException e) {
-				problems.add(new Problem(null, e.getMessage(), false));
+				problems.add(new Problem(node, e.getMessage(), false));
 			}
 		}
 	}

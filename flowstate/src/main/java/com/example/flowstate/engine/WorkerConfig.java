@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.flowstate.connection.ConnectionStore;
+import com.example.flowstate.waiting.Waits;
 import com.github.kagkarlsson.scheduler.task.FailureHandler;
 import com.github.kagkarlsson.scheduler.task.Task;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
@@ -17,7 +18,7 @@ import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 class WorkerConfig {
 
 	@Bean
-	Task<Void> runWorkflowTask(Engine engine, RunStore runs, ConnectionStore connections, TransactionTemplate transaction,
+	Task<Void> runWorkflowTask(Engine engine, RunStore runs, ConnectionStore connections, Waits waits, TransactionTemplate transaction,
 			ApplicationEventPublisher events) {
 		return Tasks.custom(RunJob.TASK)
 				// only reached if the engine itself fails, such as when the database is unreachable
@@ -30,6 +31,11 @@ class WorkerConfig {
 					return (complete, operations) -> transaction.executeWithoutResult(status -> {
 						if (!outcome.heldBy().isEmpty() && connections.anyReady(outcome.heldBy())) {
 							// reconnected while the steps were running, so nothing else will wake this run
+							operations.reschedule(complete, Instant.now());
+							return;
+						}
+						if (outcome instanceof Engine.RunAgainAfter && waits.hasArrived(Long.parseLong(instance.getId()))) {
+							// an event came while the steps were running
 							operations.reschedule(complete, Instant.now());
 							return;
 						}

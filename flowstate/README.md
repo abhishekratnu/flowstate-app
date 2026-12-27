@@ -240,6 +240,7 @@ A step has a `type`, settings under `with`, and optionally an `id` for later ste
 | `switch` | `value`, `cases` (up to 20) | Leaves by the matching case, or `default` |
 | `loop` | `over`, `limit` (100, at most 1000) | Runs the steps on `each` once per item, then goes on |
 | `merge` | none | Outputs the results of the branches that reached it |
+| `wait` | `secret-env`, `match`, `equals`, `timeout` | Waits for a matching event, then leaves by `received` or `timeout` |
 
 `http`: the scheme, host and port of `url` must be written out, so event data can't choose where a
 request goes. Redirects aren't followed. Anything but a 2xx answer fails the step and is retried.
@@ -248,6 +249,33 @@ with a body and `GET` without.
 
 `email` needs the `FLOWSTATE_SMTP_*` and `FLOWSTATE_MAIL_FROM` settings in `.env.example`.
 STARTTLS is required unless `FLOWSTATE_SMTP_STARTTLS=false`.
+
+## Waiting for an event
+
+A **Wait for event** step pauses a run until a matching event arrives, or until a deadline. For
+example: send an invoice, wait up to 3 days for a payment with the same `order_id`, then send thanks
+or a reminder.
+
+| Setting | Meaning |
+|---|---|
+| `secret-env` | The variable ending `_WEBHOOK_SECRET` that the sender signs with |
+| `match` | The field to read in the event: `order_id`, `data.order.id`, `items.0.id` |
+| `equals` | The value from this run it must be, such as `{{trigger.body.order_id}}` |
+| `timeout` | `30m`, `2h`, `3d`; up to 30 days |
+
+Each wait step has its own address, `/hooks/{id}`, shown in the editor after the first save. It stays
+the same across versions, and is exported as `address`. Events sent there follow the same rules as
+trigger webhooks (see below). They are accepted while the workflow is off, and for a deleted workflow
+as long as a run is still waiting.
+
+- Later steps read the event as `{{steps.<id>.body.…}}`.
+- An event that arrived after the run started, but before it reached the wait, counts.
+- **Every run that matches goes on**, if several wait for the same value.
+- An event received before the deadline wins, even if it is handled after it.
+- A waiting run takes no worker and survives restarts.
+- **Test this step** does not wait: it tries a sample you type, or the last event sent to the address.
+  A **test run** does wait, for at most 5 minutes.
+- Not inside loops.
 
 ## Branches, loops and failures
 

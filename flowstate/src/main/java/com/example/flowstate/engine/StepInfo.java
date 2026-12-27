@@ -32,7 +32,11 @@ public record StepInfo(String label, String description, List<Field> fields, boo
 		/** A list of texts. */
 		LIST,
 		/** The name of one of the owner's connections. */
-		CONNECTION
+		CONNECTION,
+		/** Where events are sent. Made by the server, so only shown. */
+		ADDRESS,
+		/** The variable holding a webhook's signing secret. */
+		WEBHOOK_SECRET
 	}
 
 	public record Field(String name, String label, Kind kind, boolean required, String help, String placeholder,

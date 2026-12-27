@@ -119,6 +119,20 @@ public class WorkflowStore {
 				.update();
 	}
 
+	/** Whether another workflow is reached at this address, by its trigger or by a wait. */
+	boolean addressUsedElsewhere(String address, long workflowId) {
+		return jdbc.sql("""
+				select exists (select 1 from workflow where hook_id = ? and id <> ?)
+					or exists (select 1 from workflow
+						join workflow_version version
+							on version.workflow_id = workflow.id and version.version = workflow.version
+						cross join jsonb_array_elements(version.definition -> 'graph' -> 'nodes') node
+						where workflow.id <> ? and node -> 'config' ->> 'address' = ?)""")
+				.params(address, workflowId, workflowId, address)
+				.query(Boolean.class)
+				.single();
+	}
+
 	boolean delete(long id) {
 		return jdbc.sql("delete from workflow where id = ?").param(id).update() == 1;
 	}

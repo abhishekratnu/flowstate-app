@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -28,7 +29,9 @@ import com.example.flowstate.connection.Connections;
 import com.example.flowstate.connector.Connector;
 import com.example.flowstate.engine.Step;
 import com.example.flowstate.engine.StepInfo;
+import com.example.flowstate.engine.Await;
 import com.example.flowstate.engine.StepRunner;
+import com.example.flowstate.waiting.Waits;
 import com.example.flowstate.webhook.EventIntake;
 import com.example.flowstate.webhook.Samples;
 import com.example.flowstate.workflow.Graph;
@@ -43,6 +46,8 @@ import tools.jackson.databind.json.JsonMapper;
 @RestController
 @RequestMapping("/api")
 class EditorController {
+
+	private final Waits waits;
 
 	record StepType(String type, boolean allowsSecrets, StepInfo info) {
 	}
@@ -66,7 +71,7 @@ class EditorController {
 	 * @param outputs by node ID, the results of earlier tests
 	 */
 	record TestStep(String name, String connector, String secretEnv, List<Graph.Node> nodes, List<Graph.Edge> edges,
-			String node, String body, Map<String, Object> outputs) {
+			String node, String body, Map<String, Object> outputs, String waitSample) {
 	}
 
 	/** @param error null if the step succeeded */
@@ -91,7 +96,8 @@ class EditorController {
 
 	EditorController(List<Step> steps, List<Connector> connectors, ConfigurableEnvironment environment,
 			WorkflowService workflows, Validator validator, Samples samples, StepRunner runner, EventIntake intake,
-			Connections accounts, JsonMapper json, Clock clock) {
+			Connections accounts, JsonMapper json, Clock clock, Waits waits) {
+		this.waits = waits;
 		this.accounts = accounts;
 		this.json = json;
 		this.clock = clock;
@@ -206,12 +212,34 @@ class EditorController {
 		try {
 			var result = runner.run(node, String.valueOf(test.name()), 0, body, runner.parse(body), outputs, loop,
 					inputs);
+			if (result.await() != null) {
+				return tried(result.await(), test.waitSample());
+			}
 			return new TestResult(result.output(), result.stops(),
 					result.waitFor() == null ? null : result.waitFor().toString(), result.port(), null);
 		}
 		catch (Exception e) {
 			return new TestResult(null, false, null, null, StepRunner.describe(e));
 		}
+	}
+
+	/**
+	 * A wait is not waited out. This says what it would wait for, and tries that on a sample: the one typed,
+	 * or else the last event that reached the address.
+	 */
+	private TestResult tried(Await await, String typed) {
+		var sample = typed != null && !typed.isBlank()
+				? Optional.of(checked(typed.getBytes(StandardCharsets.UTF_8)))
+				: waits.latest(await.address());
+		var output = new LinkedHashMap<String, Object>();
+		output.put("match", await.field());
+		output.put("value", await.value());
+		output.put("found", sample.isPresent());
+		sample.ifPresent(found -> {
+			output.put("matches", waits.matches(found, await.field(), await.value()));
+			output.put("body", runner.parse(found));
+		});
+		return new TestResult(output, false, null, null, null);
 	}
 
 	/** A step inside a loop is tried on the first item, as the loop's own test gave it. */

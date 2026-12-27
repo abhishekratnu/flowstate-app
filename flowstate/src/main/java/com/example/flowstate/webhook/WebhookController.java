@@ -3,6 +3,7 @@ package com.example.flowstate.webhook;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.flowstate.connector.Connector;
+import com.example.flowstate.waiting.Waits;
 import com.example.flowstate.workflow.WorkflowStore;
 
 /** Never runs steps: it verifies, stores, queues and answers. */
@@ -33,9 +35,11 @@ class WebhookController {
 	private final Samples samples;
 	private final Map<String, Connector> connectors;
 	private final Environment environment;
+	private final Waits waits;
 
 	WebhookController(WorkflowStore workflows, EventIntake intake, Samples samples, List<Connector> connectors,
-			Environment environment) {
+			Environment environment, Waits waits) {
+		this.waits = waits;
 		this.workflows = workflows;
 		this.intake = intake;
 		this.samples = samples;
@@ -50,9 +54,27 @@ class WebhookController {
 				.filter(found -> found.trigger().isWebhook())
 				.filter(found -> found.enabled() || samples.isListening(found.id()))
 				.orElse(null);
-		if (workflow == null) {
-			return status(HttpStatus.NOT_FOUND);
+		if (workflow != null) {
+			return accept(request, workflow.connector(), workflow.secretEnv(), "workflow '" + workflow.name() + "'",
+					(eventId, body) -> {
+						if (workflow.enabled()) {
+							intake.accept(workflow, eventId, body);
+						}
+						// for a workflow that is off, this is all that happens to the event
+						samples.capture(workflow.id(), body);
+					});
 		}
+		var wait = waits.hook(hookId).orElse(null);
+		if (wait != null) {
+			return accept(request, wait.connector(), wait.secretEnv(), "a wait step",
+					(eventId, body) -> waits.receive(hookId, eventId, body));
+		}
+		return status(HttpStatus.NOT_FOUND);
+	}
+
+	/** The same rules for every address: size first, then the signature over the raw bytes. */
+	private ResponseEntity<Void> accept(HttpServletRequest request, String connectorId, String secretEnv,
+			String owner, BiConsumer<String, byte[]> store) throws IOException {
 		if (request.getContentLengthLong() > MAX_BODY_BYTES) {
 			return status(HttpStatus.CONTENT_TOO_LARGE);
 		}
@@ -61,22 +83,18 @@ class WebhookController {
 		if (body.length > MAX_BODY_BYTES) {
 			return status(HttpStatus.CONTENT_TOO_LARGE);
 		}
-		var connector = connectors.get(workflow.connector());
-		var secret = environment.getProperty(workflow.secretEnv());
+		var connector = connectors.get(connectorId);
+		var secret = environment.getProperty(secretEnv);
 		if (connector == null || secret == null || secret.isBlank()) {
 			// the sender should try again once the server is put right
-			LOG.error("workflow '{}': its connector or the variable {} is missing", workflow.name(), workflow.secretEnv());
+			LOG.error("{}: its connector or the variable {} is missing", owner, secretEnv);
 			return status(HttpStatus.SERVICE_UNAVAILABLE);
 		}
 		var eventId = connector.webhookVerifier().verify(request::getHeader, body, secret).orElse(null);
 		if (eventId == null) {
 			return status(HttpStatus.UNAUTHORIZED);
 		}
-		if (workflow.enabled()) {
-			intake.accept(workflow, eventId, body);
-		}
-		// for a workflow that is off, this is all that happens to the event
-		samples.capture(workflow.id(), body);
+		store.accept(eventId, body);
 		return status(HttpStatus.ACCEPTED);
 	}
 

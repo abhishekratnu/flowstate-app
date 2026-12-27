@@ -83,7 +83,7 @@ export const api = {
   listen: (id: number) => json<Sample>('POST', `/api/workflows/${id}/listen`),
   stopListening: (id: number) => json<Sample>('DELETE', `/api/workflows/${id}/listen`),
 
-  testStep: (test: { nodes: Step[]; edges: Edge[]; name: string; node: string; body: string; outputs: Record<string, unknown> }) =>
+  testStep: (test: { nodes: Step[]; edges: Edge[]; name: string; node: string; body: string; outputs: Record<string, unknown>; waitSample?: string }) =>
     json<TestResult>('POST', '/api/test-step', test),
   testRun: (id: number) => json<{ runId: number }>('POST', `/api/workflows/${id}/test-run`),
 
