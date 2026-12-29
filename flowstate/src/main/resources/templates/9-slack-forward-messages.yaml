@@ -1,0 +1,26 @@
+name: Slack forward messages
+description: Copy each new message from the channels your bot is in to another channel.
+connector: slack
+blanks:
+  - name: connection
+    label: Slack connection
+    help: The name you gave it under Connections.
+  - name: channel
+    label: Send them to
+    help: A channel ID or #name. Invite the bot to it first.
+workflow:
+  steps:
+    - id: people_only
+      type: filter
+      with:
+        when: "{{equals(default(trigger.body.event.bot_id, ''), '')}}"
+    - id: new_only
+      type: filter
+      with:
+        when: "{{equals(default(trigger.body.event.subtype, ''), '')}}"
+    - id: forward
+      type: slack-send-message
+      with:
+        connection: "[[connection]]"
+        channel: "[[channel]]"
+        text: "{{trigger.body.event.text}}"

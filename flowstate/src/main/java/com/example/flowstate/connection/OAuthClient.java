@@ -68,32 +68,37 @@ class OAuthClient {
 	private static final String HAS_LIFETIME = "flowstate_has_lifetime";
 	private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
-	private final RestClientAuthorizationCodeTokenResponseClient codes = new RestClientAuthorizationCodeTokenResponseClient();
-	private final RestClientRefreshTokenTokenResponseClient refreshes = new RestClientRefreshTokenTokenResponseClient();
+	private final JdkClientHttpRequestFactory requests;
 
 	OAuthClient() {
-		var requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+		requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
 				.followRedirects(HttpClient.Redirect.NEVER)
 				.connectTimeout(TIMEOUT)
 				.build());
 		requests.setReadTimeout(TIMEOUT);
+	}
+
+	/** Reads the token address's answers, in the words of the app they come from. */
+	private RestClient http(Auth.OAuth2 auth) {
 		var answers = new OAuth2AccessTokenResponseHttpMessageConverter();
 		var standard = new DefaultMapOAuth2AccessTokenResponseConverter();
 		answers.setAccessTokenResponseConverter(source -> {
-			var response = standard.convert(source);
+			var read = new LinkedHashMap<String, Object>(source);
+			if (auth.tokenType().equalsIgnoreCase(String.valueOf(source.get(OAuth2ParameterNames.TOKEN_TYPE)))) {
+				read.put(OAuth2ParameterNames.TOKEN_TYPE, OAuth2AccessToken.TokenType.BEARER.getValue());
+			}
+			var response = standard.convert(read);
 			var extra = new LinkedHashMap<>(response.getAdditionalParameters());
 			extra.put(HAS_LIFETIME, source.get(OAuth2ParameterNames.EXPIRES_IN) != null);
 			return OAuth2AccessTokenResponse.withResponse(response).additionalParameters(extra).build();
 		});
-		var http = RestClient.builder()
+		return RestClient.builder()
 				.requestFactory(requests)
 				.configureMessageConverters(converters -> converters
 						.addCustomConverter(new FormHttpMessageConverter())
 						.addCustomConverter(answers))
 				.defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
 				.build();
-		codes.setRestClient(http);
-		refreshes.setRestClient(http);
 	}
 
 	/** Where to send the browser, and what to keep until it comes back. */
@@ -120,6 +125,8 @@ class OAuthClient {
 		var response = OAuth2AuthorizationResponse.success(code).redirectUri(redirectUri).build();
 		var grant = new OAuth2AuthorizationCodeGrantRequest(registration(client, redirectUri),
 				new OAuth2AuthorizationExchange(request, response));
+		var codes = new RestClientAuthorizationCodeTokenResponseClient();
+		codes.setRestClient(http(client.auth()));
 		return ask(() -> codes.getTokenResponse(grant), null);
 	}
 
@@ -130,6 +137,8 @@ class OAuthClient {
 		var grant = new OAuth2RefreshTokenGrantRequest(registration(client, "https://unused.invalid"), access,
 				new OAuth2RefreshToken(old.refresh(), null));
 		// an app that does not send a new refresh token means the old one stays good
+		var refreshes = new RestClientRefreshTokenTokenResponseClient();
+		refreshes.setRestClient(http(client.auth()));
 		return ask(() -> refreshes.getTokenResponse(grant), old.refresh());
 	}
 

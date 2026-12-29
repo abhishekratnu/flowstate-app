@@ -3,8 +3,8 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 12 are built.** 317 server tests and 70 browser-side tests passed on
-2026-12-27.
+Current state: **milestones 1 to 13 are built.** 327 server tests and 70 browser-side tests passed on
+2026-12-30. Slack has been tried only against a mock, not the real service.
 
 ---
 
@@ -847,13 +847,40 @@ the app in the middle of a request. That request was not sent again.
 
 ---
 
-## 15. Testing
+## 15. Milestone 13: Slack
+
+The first real app. Everything about it is in `connectors/slack/`; the core still names no app.
+
+| File | What it does |
+|---|---|
+| `SlackConnector` | Sign-in addresses, the permissions asked for, who may be sent the token |
+| `SlackVerifier` | Checks Slack's signature (`v0:time:body`, 5 minutes) and answers its address check |
+| `SendMessageStep`, `AddReactionStep` | The two steps |
+| `SlackStep` | What they share: sending through the `http` step, and reading Slack's `"ok": false` |
+
+**Signing in** uses PKCE with no client secret: a random value made for this one sign-in proves that the
+code comes back to whoever asked for it.
+
+**An event** reaches the workflow's address. Slack first checks the address by sending a value to echo,
+which works even while the workflow is off. Events sent again carry the same ID and run once.
+
+**Sending** reuses the `http` step, so the token goes only to Slack and never into run history. Slack
+reports failures inside a successful answer, so the step reads it: the run fails, or, if access was
+withdrawn, pauses until you reconnect. A rate limit is retried like any failure, with the usual delays.
+
+Changes outside the package: the address check (`WebhookVerifier.handshake`), public OAuth2 clients and
+Slack's token type (`Auth.OAuth2`), `Accounts.lost`, "can't undo" for such steps (`Step.actsOutside`),
+and a template's own connector.
+
+---
+
+## 16. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
 happen. There were 22 tests after milestone 1, 73 after milestone 2, 93 after milestone 3, 166 after
 milestone 4, 177 after milestone 5 (some file-reading tests were replaced) and 184 after milestone 6,
 plus 43 for the browser side. Milestone 7
-brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. Milestone 10 brought the server ones to 284, milestone 11 to 302 and 67, and milestone 12 to 317 and 70. The browser-side ones use a simulated browser, so they check behaviour, not looks.
+brought them to 199 and 49, and milestone 8 to 221 and 52, and milestone 9 to 268 and 64. Milestone 10 brought the server ones to 284, milestone 11 to 302 and 67, and milestone 12 to 317 and 70, and milestone 13 to 327 server tests, with a mock Slack. The browser-side ones use a simulated browser, so they check behaviour, not looks.
 They cover forged signatures, oversized bodies, duplicates, rollback, retries, parking, replay,
 expressions and each step. The `http` tests run against a small local web server, and the email
 tests use a stand-in that records instead of sending.
@@ -868,7 +895,7 @@ milestone 5 it included upgrading a database that the milestone 4 app had writte
 
 ---
 
-## 16. Try it
+## 17. Try it
 
 1. Create `.env` as described in [README.md](README.md), start the app, open http://localhost:8080 and
    log in.
@@ -895,7 +922,7 @@ only, and you get `401`.
 
 ---
 
-## 17. Not built yet
+## 18. Not built yet
 
 - Putting it on a real server: everything is ready and was tried on this computer, but no server or
   domain has been set up.
@@ -904,7 +931,8 @@ only, and you get `401`.
 - Loops inside loops.
 - Undoing many runs at once, undoing by itself, or noticing that someone else edited a record.
 - Waiting for an event inside a loop, or one address shared by several workflows.
-- Real app connectors: milestone 13. Until then only the mock app uses OAuth2.
+- Polling triggers (milestone 14) and more apps (15).
+- Slack token rotation, and taking back a sent message.
 - Slack allows one event URL per app, while there is one hook per workflow. Not handled yet.
 
 The full list is in [PLAN.md](PLAN.md).
@@ -926,3 +954,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Plan: added wait for event (milestone 11) and undo a run (12); first real app and more apps moved to 13 and 14 |
 | 2026-12-27 | Milestone 11: `wait` step with `received` and `timeout` exits, signed event addresses, early events, run page shows what is awaited |
 | 2026-12-27 | Milestone 12: undo requests on `http` steps, preview and confirm, unknown outcomes left to the owner, record of who undid what |
+| 2026-12-30 | Milestone 13: Slack sign-in, events, send message and add reaction, two templates; polling triggers moved to 14 |

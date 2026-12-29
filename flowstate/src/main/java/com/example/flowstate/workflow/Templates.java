@@ -33,8 +33,12 @@ public class Templates {
 	public record Blank(String name, String label, String kind, String initial, String help) {
 	}
 
-	/** @param trigger the kind of trigger the workflow will have */
-	public record Template(String id, String name, String description, String trigger, List<Blank> blanks) {
+	/**
+	 * @param trigger the kind of trigger the workflow will have
+	 * @param connector whose events it is written for, or null for any
+	 */
+	public record Template(String id, String name, String description, String trigger, String connector,
+			List<Blank> blanks) {
 	}
 
 	private record Loaded(Template template, Map<?, ?> workflow) {
@@ -115,6 +119,6 @@ public class Templates {
 		var trigger = workflow.get("trigger") instanceof Map<?, ?> written ? String.valueOf(written.get("type"))
 				: Trigger.WEBHOOK.type();
 		return new Loaded(new Template(matcher.group(1), (String) tree.get("name"), (String) tree.get("description"),
-				trigger, blanks), workflow);
+				trigger, (String) tree.get("connector"), blanks), workflow);
 	}
 }

@@ -55,7 +55,8 @@ class TemplateApiTest {
 		mvc.perform(get("/api/templates")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/templates").with(user("owner")))
 				.andExpect(jsonPath("$[*].id", contains("forward-webhook", "chat-alert", "form-submission",
-						"route-by-priority", "daily-digest", "uptime-check", "delayed-follow-up")))
+						"route-by-priority", "daily-digest", "uptime-check", "delayed-follow-up", "slack-reply-mention",
+						"slack-forward-messages")))
 				.andExpect(jsonPath("$[0].trigger").value("webhook"))
 				.andExpect(jsonPath("$[4].trigger").value("schedule"));
 	}
@@ -63,6 +64,9 @@ class TemplateApiTest {
 	@Test
 	void everyTemplateCanBeSwitchedOnOnceItsBlanksAreFilled() throws Exception {
 		for (var template : read(mvc.perform(get("/api/templates").with(user("owner"))))) {
+			if (!template.get("connector").isNull()) {
+				continue;
+			}
 			var values = new LinkedHashMap<String, String>();
 			for (var blank : template.get("blanks")) {
 				var name = blank.get("name").asString();

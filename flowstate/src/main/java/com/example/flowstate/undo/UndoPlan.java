@@ -54,7 +54,7 @@ class UndoPlan {
 		var event = steps.parse(runs.triggerBody(run.eventId()));
 		var items = new ArrayList<Item>();
 		for (var row : rows) {
-			if (row.type().equals("http") || row.type().equals("email")) {
+			if (row.type().equals("http") || row.type().equals("email") || steps.actsOutside(row.type())) {
 				items.add(item(run, rows, event, row));
 			}
 		}
@@ -67,6 +67,9 @@ class UndoPlan {
 		}
 		if (row.type().equals("email")) {
 			return cant(row, "an email cannot be unsent");
+		}
+		if (!row.type().equals("http")) {
+			return cant(row, "what it sent cannot be undone from here");
 		}
 		var node = node(run.graph(), row.node());
 		if (!(node.config().get("undo") instanceof Map<?, ?>)) {

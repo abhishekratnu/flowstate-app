@@ -63,8 +63,9 @@ One per session, tests first. Large ones may take more than one. Details are in 
 10. Deployment and hardening (done)
 11. Wait for event (done)
 12. Undo a run (done)
-13. First real app (not chosen yet), polling triggers
-14. More apps
+13. First real app: Slack (done)
+14. Polling triggers
+15. More apps
 
 ## Out of scope for now
 

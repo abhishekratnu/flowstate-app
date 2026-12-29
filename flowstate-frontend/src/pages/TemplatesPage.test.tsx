@@ -7,7 +7,7 @@ import { TemplatesPage } from './TemplatesPage'
 
 test('picking a template, filling its blanks and creating it opens the new workflow', async () => {
   vi.spyOn(api, 'templates').mockResolvedValue([{
-    id: 'chat-alert', name: 'Chat alert', description: 'Post a message', trigger: 'webhook',
+    id: 'chat-alert', name: 'Chat alert', description: 'Post a message', trigger: 'webhook', connector: null,
     blanks: [
       { name: 'url', label: 'Address', kind: 'text', initial: '', help: '' },
       { name: 'message', label: 'Message', kind: 'text', initial: 'Hello', help: '' },

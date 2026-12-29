@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -111,9 +112,13 @@ public class Connections implements Accounts {
 				.filter(connector -> connector.auth().isPresent())
 				.map(connector -> {
 					var auth = connector.auth().get();
-					var needed = auth instanceof Auth.OAuth2
-							? List.of(variable(connector.id(), "CLIENT_ID"), variable(connector.id(), "CLIENT_SECRET"))
-							: List.<String>of();
+					var needed = new ArrayList<String>();
+					if (auth instanceof Auth.OAuth2 oauth2) {
+						needed.add(variable(connector.id(), "CLIENT_ID"));
+						if (oauth2.needsSecret()) {
+							needed.add(variable(connector.id(), "CLIENT_SECRET"));
+						}
+					}
 					return new App(connector.id(), connector.label(), auth instanceof Auth.OAuth2 ? "oauth2" : "api_key",
 							auth.hosts(),
 							needed.stream().filter(name -> !StringUtils.hasText(environment.getProperty(name))).toList());
@@ -311,6 +316,24 @@ public class Connections implements Accounts {
 		return Optional.of(renew(name, row -> open(row).accessToken().equals(refused.secret())));
 	}
 
+	@Override
+	public void lost(String name, Access refused) throws ReconnectNeeded {
+		var broken = transaction.execute(status -> {
+			var row = existing(store.lock(name), name);
+			// reconnected in the meantime: the new one has not been tried
+			if (!row.isBroken() && !open(row).accessToken().equals(refused.secret())) {
+				return false;
+			}
+			if (!row.isBroken()) {
+				broken(row, "the app no longer accepts it");
+			}
+			return true;
+		});
+		if (broken) {
+			throw new ReconnectNeeded(name);
+		}
+	}
+
 	private boolean hasRunOut(ConnectionStore.Row row) {
 		return row.expiresAt() != null && clock.instant().plus(MARGIN).isAfter(row.expiresAt());
 	}
@@ -392,7 +415,7 @@ public class Connections implements Accounts {
 			throw new IllegalArgumentException(app + " is not connected by signing in");
 		}
 		return new OAuthClient.Client(app, required(variable(app, "CLIENT_ID")),
-				required(variable(app, "CLIENT_SECRET")), auth);
+				auth.needsSecret() ? required(variable(app, "CLIENT_SECRET")) : "", auth);
 	}
 
 	private static String variable(String app, String what) {

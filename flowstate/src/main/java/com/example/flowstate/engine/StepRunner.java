@@ -60,6 +60,11 @@ public class StepRunner {
 				root -> root.equals("secret") && step.allowsSecrets() ? secrets : data.get(root), inputs));
 	}
 
+	public boolean actsOutside(String type) {
+		var step = steps.get(type);
+		return step != null && step.actsOutside();
+	}
+
 	/** What {@code {{secret.NAME}}} reads. */
 	public Map<String, Object> secrets() {
 		return secrets;

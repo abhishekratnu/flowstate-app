@@ -33,6 +33,11 @@ public interface Step {
 		return List.of();
 	}
 
+	/** Whether it changes something outside that an undo would be expected to reverse, and cannot. */
+	default boolean actsOutside() {
+		return false;
+	}
+
 	/** Whether arrows can also leave without naming an exit. */
 	default boolean hasPlainExit() {
 		return true;

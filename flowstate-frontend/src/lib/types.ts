@@ -150,6 +150,8 @@ export interface Template {
   name: string
   description: string
   trigger: TriggerType
+  /** whose events it is written for, or null for any */
+  connector: string | null
   blanks: Blank[]
 }
 

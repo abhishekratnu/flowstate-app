@@ -125,6 +125,8 @@ check it in the editor and switch it on. Those that send email need the SMTP set
 The uptime check retries a failing address like any step, so its email comes a little over an hour
 after the check, and each check that fails sends its own.
 
+Two more are for Slack: reply to a mention, and forward channel messages.
+
 A template is a file in `src/main/resources/templates`, with blanks written `[[name]]`.
 
 ## Connections
@@ -136,7 +138,7 @@ A template is a file in `src/main/resources/templates`, with blanks written `[[n
 | Kind | How |
 |---|---|
 | API key | Paste the key and say which hosts it may be sent to, and in which header |
-| OAuth2 | Sign in at the app and allow access. No real app has a connector yet: that is milestone 13 |
+| OAuth2 | Sign in at the app and allow access. Slack is the one real app so far |
 
 - A connection is only ever sent to its own hosts, over https (or within this machine). A step with
   another host is refused.
@@ -145,11 +147,31 @@ A template is a file in `src/main/resources/templates`, with blanks written `[[n
   themselves.
 - An API key that is refused fails the step like any other error. Use **Replace key**, then replay the run.
 - Deleting a connection makes the steps that use it fail, paused ones included.
-- An app that you sign in to needs `FLOWSTATE_OAUTH_<APP>_CLIENT_ID` and `_CLIENT_SECRET`, and must know the
-  address `/oauth/callback/<app>` of this server.
+- An app that you sign in to needs `FLOWSTATE_OAUTH_<APP>_CLIENT_ID` and, unless it is a public client such
+  as Slack, `_CLIENT_SECRET`. It must know the address `/oauth/callback/<app>` of this server.
 
 To see OAuth2 at work, `./mvnw spring-boot:test-run` starts the app with a mock provider and a throwaway
 database at http://localhost:8090. The login is in `src/test/java/com/example/flowstate/IntegrationTest.java`.
+
+## Slack
+
+Flowstate needs a public https address (`FLOWSTATE_PUBLIC_URL`).
+
+1. At https://api.slack.com/apps create an app, just for Flowstate: switching on PKCE cannot be undone
+   without Slack's support.
+2. Under **OAuth & Permissions** switch on **PKCE**, leave token rotation off, add the redirect URL
+   `<public address>/oauth/callback/slack`, and add the bot scopes `chat:write`, `reactions:write`,
+   `app_mentions:read` and `channels:history`.
+3. In `.env` set `FLOWSTATE_OAUTH_SLACK_CLIENT_ID` and `SLACK_WEBHOOK_SECRET` (the app's signing secret),
+   then restart.
+4. Under **Connections**, connect Slack. Invite the bot to a channel with `/invite @name`.
+5. To start a workflow from Slack, make it from a Slack template (or choose the `slack` connector and
+   `SLACK_WEBHOOK_SECRET`), copy its address into **Event Subscriptions**, subscribe to `app_mention` or
+   `message.channels`, and switch the workflow on.
+
+Slack sends all events to one address, so one Slack app can start one workflow. A workflow that answers
+messages must leave out bots', or it answers itself: the templates do. A message can be sent twice if
+the server stops between sending and saving. Sent messages cannot be undone.
 
 ## API
 

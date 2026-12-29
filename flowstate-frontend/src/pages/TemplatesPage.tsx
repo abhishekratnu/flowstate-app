@@ -46,7 +46,7 @@ export function TemplatesPage() {
 
 function Blanks({ template, catalog, taken }: { template: Template; catalog: Catalog; taken: string[] }) {
   const navigate = useNavigate()
-  const connector = Object.keys(catalog.webhookSecrets)[0] ?? null
+  const connector = template.connector ?? Object.keys(catalog.webhookSecrets)[0] ?? null
   const secrets = (connector && catalog.webhookSecrets[connector]) || []
   const webhook = template.trigger === 'webhook'
   const [name, setName] = useState(() => freeName(template.name, taken))

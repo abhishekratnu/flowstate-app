@@ -1,0 +1,23 @@
+name: Slack reply to a mention
+description: When someone mentions your Slack bot, answer in a thread.
+connector: slack
+blanks:
+  - name: connection
+    label: Slack connection
+    help: The name you gave it under Connections.
+  - name: reply
+    label: Reply
+    initial: "Got it!"
+workflow:
+  steps:
+    - id: people_only
+      type: filter
+      with:
+        when: "{{equals(default(trigger.body.event.bot_id, ''), '')}}"
+    - id: reply
+      type: slack-send-message
+      with:
+        connection: "[[connection]]"
+        channel: "{{trigger.body.event.channel}}"
+        thread: "{{trigger.body.event.ts}}"
+        text: "[[reply]]"

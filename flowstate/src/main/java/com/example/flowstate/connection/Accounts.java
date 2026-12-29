@@ -23,6 +23,10 @@ public interface Accounts {
 		public Optional<Access> renewed(String name, Access refused) {
 			return Optional.empty();
 		}
+
+		@Override
+		public void lost(String name, Access refused) {
+		}
 	};
 
 	/** @param origins the only places it may be used, as {@link Origins} writes them */
@@ -37,4 +41,10 @@ public interface Accounts {
 
 	/** After the app refused this one before its time. Empty if there is no way to get another. */
 	Optional<Access> renewed(String name, Access refused) throws IOException, ReconnectNeeded;
+
+	/**
+	 * The app says, in its own way, that this access is over. Marks the connection and throws, unless it has
+	 * been replaced since, in which case the step can simply be tried again.
+	 */
+	void lost(String name, Access refused) throws ReconnectNeeded;
 }

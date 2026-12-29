@@ -139,16 +139,23 @@ refused.
 
 **Done when:** a finished run's requests to a local mock server can be previewed and reversed.
 
-### 13. First real app
+### 13. First real app: Slack
 
-- A connector package: triggers, actions, forms for the editor, templates.
-- Polling triggers, with a saved position so each item is processed once.
-- GitHub sends no signed timestamp, so it can't meet the current stale-timestamp rule. Slack
-  signs one, which fits. Confirm its PKCE support first.
+- A connector package: sign-in with OAuth2 (PKCE, no client secret), request signature, the steps
+  "send a message" and "add a reaction", and two templates.
+- Small core changes, none naming the app: an address check before events are sent, public OAuth2
+  clients, another name for the bearer token type, and telling a connection its access is over.
 
-### 14. More apps
+**Done when:** a signed Slack event starts a run that sends a message, against a local mock Slack.
 
-One at a time. Each should need a new package and templates, and no core changes.
+### 14. Polling triggers
+
+For apps that send no events: a saved position, so each item is processed once.
+
+### 15. More apps
+
+One at a time. Each should need a new package and templates, and no core changes. GitHub sends no signed
+timestamp, so it can't meet the current stale-timestamp rule.
 
 ## Not included
 
@@ -160,5 +167,5 @@ One at a time. Each should need a new package and templates, and no core changes
 
 | Decision | Suggestion | Needed by |
 |---|---|---|
-| First app | Slack | Milestone 13 |
+| First app | Slack (chosen) | Milestone 13 |
 | How long to keep event data | 30 days | Milestone 10 |

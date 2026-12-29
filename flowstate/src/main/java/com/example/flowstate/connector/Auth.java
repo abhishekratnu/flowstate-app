@@ -12,13 +12,27 @@ public sealed interface Auth {
 	List<String> hosts();
 
 	/**
-	 * The authorization code flow, always with PKCE. The client ID and secret come from the environment.
+	 * The authorization code flow, always with PKCE. The client ID, and the secret if there is one, come from
+	 * the environment.
 	 *
 	 * @param parameters sent along to the login page, for apps that want more than the standard
-	 * @param clientAuthentication how the app expects the client secret at its token address
+	 * @param clientAuthentication how the app expects the client secret, or none for a public client
+	 * @param tokenType what the app calls a token that is sent as a bearer token
 	 */
 	record OAuth2(String authorizeUrl, String tokenUrl, List<String> scopes, List<String> hosts,
-			Map<String, String> parameters, ClientAuthenticationMethod clientAuthentication) implements Auth {
+			Map<String, String> parameters, ClientAuthenticationMethod clientAuthentication, String tokenType)
+			implements Auth {
+
+		/** For an app that calls its access tokens what the standard does. */
+		public OAuth2(String authorizeUrl, String tokenUrl, List<String> scopes, List<String> hosts,
+				Map<String, String> parameters, ClientAuthenticationMethod clientAuthentication) {
+			this(authorizeUrl, tokenUrl, scopes, hosts, parameters, clientAuthentication, "Bearer");
+		}
+
+		/** Whether there is a client secret at all. An app registered as public has none. */
+		public boolean needsSecret() {
+			return !ClientAuthenticationMethod.NONE.equals(clientAuthentication);
+		}
 	}
 
 	/**

@@ -15,4 +15,13 @@ public interface WebhookVerifier {
 	 * @return the event ID if the request is authentic and fresh, otherwise empty
 	 */
 	Optional<String> verify(UnaryOperator<String> header, byte[] rawBody, String secret);
+
+	/**
+	 * Some apps check an address before using it. Asked only about a body that passed {@link #verify}.
+	 *
+	 * @return the text to answer with, in which case nothing is stored, or empty for an ordinary event
+	 */
+	default Optional<String> handshake(byte[] rawBody) {
+		return Optional.empty();
+	}
 }
