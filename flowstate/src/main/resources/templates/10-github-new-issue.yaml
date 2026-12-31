@@ -1,0 +1,22 @@
+name: GitHub new issue to Slack
+description: Post a message when an issue is opened in your repository.
+connector: github
+blanks:
+  - name: connection
+    label: Slack connection
+    help: The name you gave it under Connections.
+  - name: channel
+    label: Post it to
+    help: A channel ID or #name. Invite the bot to it first.
+workflow:
+  steps:
+    - id: opened_issues
+      type: filter
+      with:
+        when: "{{and(exists(trigger.body.issue), equals(default(trigger.body.action, ''), 'opened'), not(exists(trigger.body.comment)))}}"
+    - id: post
+      type: slack-send-message
+      with:
+        connection: "[[connection]]"
+        channel: "[[channel]]"
+        text: "New issue in {{trigger.body.repository.full_name}}: {{trigger.body.issue.title}} {{trigger.body.issue.html_url}}"

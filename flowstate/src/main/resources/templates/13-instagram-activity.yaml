@@ -1,0 +1,18 @@
+name: Instagram activity to Slack
+description: Post what Instagram reports, such as comments and messages.
+connector: instagram
+blanks:
+  - name: connection
+    label: Slack connection
+    help: The name you gave it under Connections.
+  - name: channel
+    label: Post it to
+    help: A channel ID or #name. Invite the bot to it first.
+workflow:
+  steps:
+    - id: post
+      type: slack-send-message
+      with:
+        connection: "[[connection]]"
+        channel: "[[channel]]"
+        text: "Instagram: {{json(trigger.body.entry)}}"

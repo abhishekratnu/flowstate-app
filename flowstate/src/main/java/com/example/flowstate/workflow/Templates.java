@@ -53,7 +53,8 @@ public class Templates {
 	Templates() {
 		try {
 			var files = new PathMatchingResourcePatternResolver().getResources("classpath:templates/*.yaml");
-			Arrays.sort(files, Comparator.comparing(Resource::getFilename));
+			// by the number, so that 10 comes after 9
+			Arrays.sort(files, Comparator.comparingInt(Templates::number));
 			for (var file : files) {
 				var loaded = load(file);
 				templates.put(loaded.template().id(), loaded);
@@ -99,6 +100,10 @@ public class Templates {
 		var draft = WorkflowFile.entry((Map<?, ?>) tree).toDraft();
 		return Optional.of(new WorkflowDraft(name, connector, secretEnv, draft.nodes(), draft.edges(), null,
 				draft.trigger()));
+	}
+
+	private static int number(Resource file) {
+		return Integer.parseInt(file.getFilename().split("-", 2)[0]);
 	}
 
 	@SuppressWarnings("unchecked")

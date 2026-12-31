@@ -4,7 +4,8 @@ A workflow automation tool, built from scratch: as close to Zapier and n8n as po
 A workflow is one trigger (webhook, schedule, polling or manual) plus a graph of steps, with branching,
 merging and loops over lists. Workflows are built in a visual editor and stored, versioned, in Postgres,
 with YAML import and export.
-There is one user (the owner), on one server.
+It runs on one server. Today there is one user (the owner). Agreed on 2026-12-31: anyone will be able to
+create an account (milestones 16 to 21 in `PLAN.md`). Sign-up stays closed until 16 to 19 are done.
 
 ## Stack
 
@@ -20,7 +21,8 @@ There is one user (the owner), on one server.
 ### Webhooks
 
 - Endpoint: `POST /hooks/{long random id}`.
-- Verify the signature on the raw body, in constant time, before parsing. Reject stale timestamps.
+- Verify the signature on the raw body, in constant time, before parsing. Reject stale timestamps. Where an app signs
+  none (GitHub, Instagram), know the event by its signature instead, so a repeat is not run again.
 - Store each event ID once.
 - Save the event and queue the job in one transaction, then return 2xx.
 - Never run steps inside the request.
@@ -64,8 +66,14 @@ One per session, tests first. Large ones may take more than one. Details are in 
 11. Wait for event (done)
 12. Undo a run (done)
 13. First real app: Slack (done)
-14. Polling triggers
-15. More apps
+14. Polling triggers (after open sign-up)
+15. More apps (incoming webhooks for GitHub, Stripe, HubSpot, Instagram done)
+16. Accounts
+17. Separate data
+18. Secrets per user
+19. Safe for strangers
+20. Connect with one click
+21. Running it
 
 ## Out of scope for now
 

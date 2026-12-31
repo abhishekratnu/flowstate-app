@@ -1,0 +1,24 @@
+name: HubSpot changes to Slack
+description: Post one message for each change HubSpot reports.
+connector: hubspot
+blanks:
+  - name: connection
+    label: Slack connection
+    help: The name you gave it under Connections.
+  - name: channel
+    label: Post it to
+    help: A channel ID or #name. Invite the bot to it first.
+workflow:
+  steps:
+    - id: each_event
+      type: loop
+      with:
+        over: "{{trigger.body}}"
+    - id: post
+      type: slack-send-message
+      with:
+        connection: "[[connection]]"
+        channel: "[[channel]]"
+        text: "HubSpot: {{loop.item.subscriptionType}} for record {{loop.item.objectId}}"
+  edges:
+    - {from: each_event, to: post, port: each}

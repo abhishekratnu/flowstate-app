@@ -34,7 +34,7 @@ update the README, commit. Large milestones may take more than one session.
 | 11 | Wait for event | Done |
 | 12 | Undo a run | Done |
 | 13 | First real app, polling triggers | Next |
-| 14 | More apps | |
+| 14 | More apps | Incoming webhooks for GitHub, Stripe, HubSpot, Instagram done |
 
 ### 3. Graph engine, worker, run history
 
@@ -169,3 +169,44 @@ timestamp, so it can't meet the current stale-timestamp rule.
 |---|---|---|
 | First app | Slack (chosen) | Milestone 13 |
 | How long to keep event data | 30 days | Milestone 10 |
+
+## Open sign-up (agreed 2026-12-31)
+
+Goal: anyone can create an account, connect their own apps and run their own workflows, seeing nothing
+of anyone else's. This replaces "one user (the owner)" in `CLAUDE.md` and "Teams, billing..." stays out
+of scope: an account is one person.
+
+Sign-up stays closed until milestones 16 to 19 are all done.
+
+| # | Milestone | What it covers |
+|---|---|---|
+| 16 | Accounts | Users table, sign-up, email verification, password reset, sign-in limits, account deletion. The present owner becomes the first user |
+| 17 | Separate data | An owner on every workflow, run, event, sample, connection, OAuth state, undo and imported name. Names unique per user. Every query filtered by user, with a test that one user gets 404 for another's |
+| 18 | Secrets per user | Webhook signing secrets and `{{secret.NAME}}` move from `.env` to the database, encrypted. No user can name or list a server variable |
+| 19 | Safe for strangers | `http` steps and connections refuse private, loopback, link-local and metadata addresses, checked on the address actually connected to. Limits per user on workflows, events, runs, stored data and email; fair sharing of workers; no sending to arbitrary addresses from the server's mail account; a way to suspend an account |
+| 20 | Connect with one click | A GitHub App first, then Slack (one event address, routed by workspace), Stripe, HubSpot, Instagram. One app per milestone session. Flowstate registers each webhook itself where the app allows |
+| 21 | Running it | A server and domain in place of the tunnel, a privacy policy and terms, off-server backups, monitoring |
+
+### What is unsafe today
+
+- The `http` step connects to any address, including the server's own network.
+- `{{secret.NAME}}` and webhook secrets read the server's variables, which would be shared by everyone.
+- Nothing records who owns a workflow, run or connection.
+- The `email` step sends to anyone from the server's mail account.
+
+### Outside our control
+
+Other people's accounts can only be connected to an app its maker has allowed to be shared. Meta asks
+for business verification and app review, and others have reviews or install limits. Check each app's
+current rules before its milestone 20 session, and start Meta's early.
+
+### Decisions for you
+
+| Decision | Suggestion | Needed by |
+|---|---|---|
+| Sign-in | Email and password; "Sign in with GitHub" later | Milestone 16 |
+| Mail provider for verification and reset | A transactional mail service | Milestone 16 |
+| `email` step for new users | Only to their own verified address | Milestone 19 |
+| First one-click app | GitHub | Milestone 20 |
+| Where it runs, and the domain | One small server | Milestone 21 |
+| Polling triggers (14) | After open sign-up | Now |

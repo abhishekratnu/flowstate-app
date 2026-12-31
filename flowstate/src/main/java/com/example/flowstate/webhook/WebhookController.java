@@ -11,16 +11,19 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.flowstate.connector.Connector;
 import com.example.flowstate.waiting.Waits;
+import com.example.flowstate.workflow.Workflow;
 import com.example.flowstate.workflow.WorkflowStore;
 
 /** Never runs steps: it verifies, stores, queues and answers. */
@@ -37,9 +40,11 @@ class WebhookController {
 	private final Map<String, Connector> connectors;
 	private final Environment environment;
 	private final Waits waits;
+	private final String publicUrl;
 
 	WebhookController(WorkflowStore workflows, EventIntake intake, Samples samples, List<Connector> connectors,
-			Environment environment, Waits waits) {
+			Environment environment, Waits waits, @Value("${flowstate.public-url}") String publicUrl) {
+		this.publicUrl = publicUrl.replaceAll("/+$", "");
 		this.waits = waits;
 		this.workflows = workflows;
 		this.intake = intake;
@@ -72,6 +77,18 @@ class WebhookController {
 		return status(HttpStatus.NOT_FOUND);
 	}
 
+	/** An app checking an address, whether or not the workflow is on. */
+	@GetMapping("/hooks/{hookId}")
+	ResponseEntity<?> check(@PathVariable String hookId, HttpServletRequest request) {
+		return workflows.findByHookId(hookId).filter(found -> found.trigger().isWebhook())
+				.map(Workflow::connector)
+				.or(() -> waits.hook(hookId).map(Waits.Hook::connector))
+				.map(connectors::get)
+				.flatMap(connector -> connector.webhookVerifier().challenge(request::getParameter))
+				.<ResponseEntity<?>>map(reply -> text(reply))
+				.orElseGet(() -> status(HttpStatus.NOT_FOUND));
+	}
+
 	/**
 	 * The same rules for every address: size first, then the signature over the raw bytes.
 	 *
@@ -97,19 +114,30 @@ class WebhookController {
 			LOG.error("{}: its connector or the variable {} is missing", owner, secretEnv);
 			return status(HttpStatus.SERVICE_UNAVAILABLE);
 		}
-		var eventId = connector.webhookVerifier().verify(request::getHeader, body, secret).orElse(null);
+		var eventId = connector.webhookVerifier()
+				.verify(url(request), request::getHeader, body, secret).orElse(null);
 		if (eventId == null) {
 			return status(open ? HttpStatus.UNAUTHORIZED : HttpStatus.NOT_FOUND);
 		}
 		var reply = connector.webhookVerifier().handshake(body).orElse(null);
 		if (reply != null) {
-			return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(reply);
+			return text(reply);
 		}
 		if (!open) {
 			return status(HttpStatus.NOT_FOUND);
 		}
 		store.accept(eventId, body);
 		return status(HttpStatus.ACCEPTED);
+	}
+
+	/** As the sender knows it: behind a proxy or a tunnel the request itself names another. */
+	private String url(HttpServletRequest request) {
+		var query = request.getQueryString();
+		return publicUrl + request.getRequestURI() + (query == null ? "" : "?" + query);
+	}
+
+	private static ResponseEntity<String> text(String reply) {
+		return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(reply);
 	}
 
 	private static ResponseEntity<Void> status(HttpStatus status) {

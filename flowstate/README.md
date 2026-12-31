@@ -173,6 +173,29 @@ Slack sends all events to one address, so one Slack app can start one workflow. 
 messages must leave out bots', or it answers itself: the templates do. A message can be sent twice if
 the server stops between sending and saving. Sent messages cannot be undone.
 
+## GitHub, Stripe, HubSpot, Instagram
+
+Each is a sender to choose under a workflow's Webhook step, with a template that posts to Slack. Put its
+secret in `.env`, restart, make the workflow, switch it on and give the app the workflow's public address.
+To call these apps back, use an API key connection in an `http` step.
+
+| App | Secret in `.env` | Where to give the address |
+|---|---|---|
+| GitHub | `GITHUB_WEBHOOK_SECRET`, your own | Repository **Settings → Webhooks**; content type `application/json`; paste the same secret |
+| Stripe | `STRIPE_WEBHOOK_SECRET`, the endpoint's `whsec_…` | **Developers → Webhooks**, add an endpoint, pick events |
+| HubSpot | `HUBSPOT_WEBHOOK_SECRET`, the app's client secret | A developer-platform app with the webhooks feature (`hs project create`), `targetUrl` |
+| Instagram | `INSTAGRAM_WEBHOOK_SECRET`, the Meta app secret; and `FLOWSTATE_INSTAGRAM_VERIFY_TOKEN`, your own | Meta App Dashboard, the callback URL and verify token |
+
+- **GitHub and Instagram sign no timestamp.** An event is known by its signature, so a request sent again
+  runs nothing. That lasts as long as the event is kept (`FLOWSTATE_RETENTION`); after that a captured
+  request would be accepted again. A redelivery from GitHub is ignored too: use replay here instead.
+- **GitHub's event name** is in a header that workflows cannot read. Filter on the body.
+- **HubSpot** sends a list of events in one request: loop over `{{trigger.body}}`. Its signature covers the
+  address, so `FLOWSTATE_PUBLIC_URL` must be exactly the one HubSpot sends to.
+- **Instagram** needs a business or creator account, a published (Live) Meta app, and the account
+  subscribed to it: `POST https://graph.instagram.com/<version>/<account id>/subscribed_apps`. Comments
+  also need Meta's Advanced Access.
+
 ## API
 
 | Request | Does |

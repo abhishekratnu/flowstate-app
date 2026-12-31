@@ -56,7 +56,8 @@ class TemplateApiTest {
 		mvc.perform(get("/api/templates").with(user("owner")))
 				.andExpect(jsonPath("$[*].id", contains("forward-webhook", "chat-alert", "form-submission",
 						"route-by-priority", "daily-digest", "uptime-check", "delayed-follow-up", "slack-reply-mention",
-						"slack-forward-messages")))
+						"slack-forward-messages", "github-new-issue", "stripe-payment", "hubspot-changes",
+						"instagram-activity")))
 				.andExpect(jsonPath("$[0].trigger").value("webhook"))
 				.andExpect(jsonPath("$[4].trigger").value("schedule"));
 	}

@@ -1,0 +1,22 @@
+name: Stripe payment to Slack
+description: Post a message when a payment succeeds.
+connector: stripe
+blanks:
+  - name: connection
+    label: Slack connection
+    help: The name you gave it under Connections.
+  - name: channel
+    label: Post it to
+    help: A channel ID or #name. Invite the bot to it first.
+workflow:
+  steps:
+    - id: paid
+      type: filter
+      with:
+        when: "{{equals(default(trigger.body.type, ''), 'payment_intent.succeeded')}}"
+    - id: post
+      type: slack-send-message
+      with:
+        connection: "[[connection]]"
+        channel: "[[channel]]"
+        text: "Payment received: {{trigger.body.data.object.amount}} {{upper(trigger.body.data.object.currency)}} (smallest currency unit)"

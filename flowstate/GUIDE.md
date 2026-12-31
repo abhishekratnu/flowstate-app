@@ -3,8 +3,8 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 13 are built.** 327 server tests and 70 browser-side tests passed on
-2026-12-30. Slack has been tried only against a mock, not the real service.
+Current state: **milestones 1 to 13 are built,** plus incoming webhooks for GitHub, Stripe, HubSpot and
+Instagram. 337 server tests passed on 2026-12-31. No app's events have been tried against the real service.
 
 ---
 
@@ -874,6 +874,22 @@ and a template's own connector.
 
 ---
 
+### More apps: webhooks only
+
+GitHub, Stripe, HubSpot and Instagram each have a package with a connector and a verifier, plus one
+template that posts to Slack. They have no sign-in and no steps of their own.
+
+| App | What is signed | How a repeat is recognised |
+|---|---|---|
+| GitHub | the body | the signature |
+| Stripe | timestamp and body, 5 minutes | the event's `id` |
+| HubSpot | method, public address, body and timestamp, 5 minutes | the events in the batch |
+| Instagram | the body | the signature |
+
+Two additions to `WebhookVerifier` serve them, neither naming an app: a `verify` that is also given the
+public address, and `challenge`, which answers a `GET /hooks/{id}` that checks an address. None of the
+four has been tried against the real service.
+
 ## 16. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
@@ -924,6 +940,9 @@ only, and you get `401`.
 
 ## 18. Not built yet
 
+Accounts for other people are planned (milestones 16 to 21 in [PLAN.md](PLAN.md)). Until then there is one
+user, and the app must not be opened to strangers.
+
 - Putting it on a real server: everything is ready and was tried on this computer, but no server or
   domain has been set up.
 - Copying backups to another machine automatically.
@@ -955,3 +974,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Milestone 11: `wait` step with `received` and `timeout` exits, signed event addresses, early events, run page shows what is awaited |
 | 2026-12-27 | Milestone 12: undo requests on `http` steps, preview and confirm, unknown outcomes left to the owner, record of who undid what |
 | 2026-12-30 | Milestone 13: Slack sign-in, events, send message and add reaction, two templates; polling triggers moved to 14 |
+| 2026-12-31 | Incoming webhooks for GitHub, Stripe, HubSpot and Instagram, with a template each; timestamp rule relaxed for GitHub and Instagram |
