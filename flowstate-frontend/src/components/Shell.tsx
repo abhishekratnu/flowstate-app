@@ -16,7 +16,8 @@ export function Shell() {
           <NavLink to="/connections">Connections</NavLink>
           <NavLink to="/runs">Runs</NavLink>
         </nav>
-        <button className="quiet end" onClick={() => void signOut()}>Sign out</button>
+        <a className="end" href="/account">Account</a>
+        <button className="quiet" onClick={() => void signOut()}>Sign out</button>
       </header>
       <main className="page">
         <Outlet />

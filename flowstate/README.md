@@ -71,6 +71,19 @@ were unfinished when the dump was made carry on after a restore, so a step may h
   Unfinished runs are kept. An event deleted this way would be accepted again if re-sent, but its old
   signature time is refused.
 
+## Accounts
+
+The owner, set in `.env`, always signs in. Others can have accounts only if `FLOWSTATE_SIGNUP_OPEN=true`,
+which needs the `FLOWSTATE_SMTP_*` settings and `FLOWSTATE_PUBLIC_URL`.
+
+**Leave it closed.** Workflows, runs, connections and secrets are still shared, so every account sees and
+changes all of them. That changes with milestones 17 to 19 in `PLAN.md`.
+
+- **Signing up** asks only for an email address. The link sent there, good once and for an hour, is where the
+  password (12 characters or more) is chosen. A forgotten password works the same way, at `/forgot`.
+- A new password ends that account's sessions. **Account**, in the top bar, deletes it.
+- The owner's password is changed in `.env`, not by email.
+
 ## Workflows
 
 Workflows are stored in the database and built in the browser:

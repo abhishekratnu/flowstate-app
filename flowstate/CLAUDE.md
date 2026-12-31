@@ -68,7 +68,7 @@ One per session, tests first. Large ones may take more than one. Details are in 
 13. First real app: Slack (done)
 14. Polling triggers (after open sign-up)
 15. More apps (incoming webhooks for GitHub, Stripe, HubSpot, Instagram done)
-16. Accounts
+16. Accounts (done)
 17. Separate data
 18. Secrets per user
 19. Safe for strangers

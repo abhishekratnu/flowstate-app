@@ -180,7 +180,7 @@ Sign-up stays closed until milestones 16 to 19 are all done.
 
 | # | Milestone | What it covers |
 |---|---|---|
-| 16 | Accounts | Users table, sign-up, email verification, password reset, sign-in limits, account deletion. The present owner becomes the first user |
+| 16 | Accounts (done) | Users table, sign-up, email verification, password reset, sign-in limits, account deletion. The present owner becomes the first user |
 | 17 | Separate data | An owner on every workflow, run, event, sample, connection, OAuth state, undo and imported name. Names unique per user. Every query filtered by user, with a test that one user gets 404 for another's |
 | 18 | Secrets per user | Webhook signing secrets and `{{secret.NAME}}` move from `.env` to the database, encrypted. No user can name or list a server variable |
 | 19 | Safe for strangers | `http` steps and connections refuse private, loopback, link-local and metadata addresses, checked on the address actually connected to. Limits per user on workflows, events, runs, stored data and email; fair sharing of workers; no sending to arbitrary addresses from the server's mail account; a way to suspend an account |

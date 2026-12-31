@@ -3,8 +3,8 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 13 are built,** plus incoming webhooks for GitHub, Stripe, HubSpot and
-Instagram. 337 server tests passed on 2026-12-31. No app's events have been tried against the real service.
+Current state: **milestones 1 to 13 and 16 are built,** plus incoming webhooks for GitHub, Stripe, HubSpot and
+Instagram. 347 server tests passed on 2026-12-31. No app's events have been tried against the real service.
 
 ---
 
@@ -890,6 +890,20 @@ Two additions to `WebhookVerifier` serve them, neither naming an app: a `verify`
 public address, and `challenge`, which answers a `GET /hooks/{id}` that checks an address. None of the
 four has been tried against the real service.
 
+### Milestone 16: accounts
+
+| Piece | Job |
+|---|---|
+| `app_user`, `account_token` (migration 12) | Who can sign in, and the links sent by email |
+| `AccountService` | Sends links, sets passwords, deletes accounts |
+| `AccountController` | The sign-in, sign-up, password and account pages, as plain HTML |
+| `OwnerConfig` | Finds the owner in the environment and everyone else in the database |
+
+A password is only ever chosen through an emailed link, so nobody can set one for an address they cannot
+read. Only a hash of the link is stored. The answer to "send me a link" is the same whether or not an
+account exists, and one address is sent at most one email every two minutes. Sign-up is off unless
+`FLOWSTATE_SIGNUP_OPEN` is true, and **should stay off**: nothing yet records who owns a workflow.
+
 ## 16. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
@@ -975,3 +989,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-27 | Milestone 12: undo requests on `http` steps, preview and confirm, unknown outcomes left to the owner, record of who undid what |
 | 2026-12-30 | Milestone 13: Slack sign-in, events, send message and add reaction, two templates; polling triggers moved to 14 |
 | 2026-12-31 | Incoming webhooks for GitHub, Stripe, HubSpot and Instagram, with a template each; timestamp rule relaxed for GitHub and Instagram |
+| 2026-12-31 | Plan: open sign-up agreed, milestones 16 to 21. Milestone 16: accounts, emailed password links, sign-up off by default |
