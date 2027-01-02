@@ -64,6 +64,7 @@ class RunController {
 	/** A run that is not parked is left alone, for instance on a second click. */
 	@PostMapping("/{id}/replay")
 	Detail replay(@PathVariable long id) {
+		get(id);
 		replay.replay(id);
 		return get(id);
 	}

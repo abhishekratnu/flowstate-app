@@ -1,5 +1,6 @@
 package com.example.flowstate.engine;
 
+import com.example.flowstate.user.CurrentUser;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -19,16 +20,25 @@ class WorkerConfig {
 
 	@Bean
 	Task<Void> runWorkflowTask(Engine engine, RunStore runs, ConnectionStore connections, Waits waits, TransactionTemplate transaction,
-			ApplicationEventPublisher events) {
+			ApplicationEventPublisher events, CurrentUser user) {
 		return Tasks.custom(RunJob.TASK)
 				// only reached if the engine itself fails, such as when the database is unreachable
 				.onFailure(new FailureHandler.OnFailureRetryLater<>(Duration.ofMinutes(1)))
 				// a job left behind by a stopped process is picked up again
 				.onDeadExecutionRevive()
 				.execute((instance, context) -> {
-					var outcome = engine.execute(Long.parseLong(instance.getId()));
+					var eventId = Long.parseLong(instance.getId());
+					// gone with its account, and then there is nothing to do
+					var owner = runs.ownerOfEvent(eventId).orElse(null);
+					if (owner == null) {
+						return (complete, operations) -> operations.remove();
+					}
+					// connections are looked up by name, so the whole run is carried out as its owner
+					var outcome = user.as(owner, () -> engine.execute(eventId));
 					// together, so that a replay or a reconnect never finds the job and the run at odds
-					return (complete, operations) -> transaction.executeWithoutResult(status -> {
+					// what follows a parked run happens after the commit, so the transaction is inside too
+					return (complete, operations) -> user.<Void, RuntimeException>as(owner, () -> {
+						transaction.executeWithoutResult(status -> {
 						if (!outcome.heldBy().isEmpty() && connections.anyReady(outcome.heldBy())) {
 							// reconnected while the steps were running, so nothing else will wake this run
 							operations.reschedule(complete, Instant.now());
@@ -53,6 +63,8 @@ class WorkerConfig {
 								events.publishEvent(new RunParked(park.runId()));
 							}
 						}
+						});
+						return null;
 					});
 				});
 	}

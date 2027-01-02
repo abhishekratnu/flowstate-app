@@ -3,8 +3,8 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 13 and 16 are built,** plus incoming webhooks for GitHub, Stripe, HubSpot and
-Instagram. 347 server tests passed on 2026-12-31. No app's events have been tried against the real service.
+Current state: **milestones 1 to 13, 16 and 17 are built,** plus incoming webhooks for GitHub, Stripe, HubSpot and
+Instagram. 352 server tests passed on 2026-12-31. No app's events have been tried against the real service.
 
 ---
 
@@ -904,6 +904,18 @@ read. Only a hash of the link is stored. The answer to "send me a link" is the s
 account exists, and one address is sent at most one email every two minutes. Sign-up is off unless
 `FLOWSTATE_SIGNUP_OPEN` is true, and **should stay off**: nothing yet records who owns a workflow.
 
+### Milestone 17: whose data is whose
+
+Migration 13 puts an `owner_id` on `workflow`, `connection`, `oauth_state` and `webhook_event` (runs and
+undos belong to whoever their event does). What existed became the owner's.
+
+`CurrentUser` answers "for whom?": in a request, the account signed in; in a job, the account that owns
+what the job is about (`user.as(owner, ...)` in the workers and the scheduler). With neither, it refuses.
+The stores put it in every query, so another account's record is simply not found (404). The exception is
+looking up a hook address, which is how a sender names a workflow.
+
+Still shared: the server's secrets, and its network. That is milestones 18 and 19.
+
 ## 16. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
@@ -990,3 +1002,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-30 | Milestone 13: Slack sign-in, events, send message and add reaction, two templates; polling triggers moved to 14 |
 | 2026-12-31 | Incoming webhooks for GitHub, Stripe, HubSpot and Instagram, with a template each; timestamp rule relaxed for GitHub and Instagram |
 | 2026-12-31 | Plan: open sign-up agreed, milestones 16 to 21. Milestone 16: accounts, emailed password links, sign-up off by default |
+| 2026-12-31 | Milestone 17: every workflow, run and connection belongs to an account |

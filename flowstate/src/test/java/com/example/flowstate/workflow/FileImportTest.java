@@ -44,7 +44,7 @@ class FileImportTest {
 	void eventsStoredBeforeTheImportStillCountAsSeen() {
 		jdbc.sql("delete from imported_workflow where name = 'second'").update();
 		jdbc.sql("delete from workflow where name = 'second'").update();
-		jdbc.sql("insert into webhook_event (workflow, event_id, body) values ('second', 'evt_old', ''::bytea)")
+		jdbc.sql("insert into webhook_event (workflow, event_id, body, owner_id) values ('second', 'evt_old', ''::bytea, (select id from app_user where owner))")
 				.update();
 
 		fileImport.afterSingletonsInstantiated();

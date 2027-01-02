@@ -1,5 +1,6 @@
 package com.example.flowstate.workflow;
 
+import com.example.flowstate.user.CurrentUser;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +25,10 @@ class FileImport implements SmartInitializingSingleton {
 
 	private final WorkflowService workflows;
 	private final String file;
+	private final CurrentUser user;
 
-	FileImport(WorkflowService workflows, @Value("${flowstate.workflows-file:}") String file) {
+	FileImport(WorkflowService workflows, @Value("${flowstate.workflows-file:}") String file, CurrentUser user) {
+		this.user = user;
 		this.workflows = workflows;
 		this.file = file;
 	}
@@ -42,7 +45,9 @@ class FileImport implements SmartInitializingSingleton {
 		catch (IOException e) {
 			throw new UncheckedIOException("cannot read workflow file " + file, e);
 		}
-		workflows.importNew(WorkflowFile.read(yaml))
+		var entries = WorkflowFile.read(yaml);
+		// the file is on the server, so it is the owner's
+		user.as(user.ownerId(), () -> workflows.importNew(entries))
 				.forEach(name -> LOG.info("imported workflow '{}' from {}", name, file));
 	}
 }

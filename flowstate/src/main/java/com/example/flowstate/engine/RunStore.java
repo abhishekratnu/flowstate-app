@@ -1,5 +1,6 @@
 package com.example.flowstate.engine;
 
+import com.example.flowstate.user.CurrentUser;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -36,11 +37,14 @@ public class RunStore {
 			select id, event_id, workflow, graph::text as graph, status, created_at, finished_at,
 				(select workflow_id from webhook_event where webhook_event.id = run.event_id) as workflow_id
 			from run""";
+	private static final String OWN = " event_id in (select id from webhook_event where owner_id = ?)";
 
 	private final JdbcClient jdbc;
 	private final JsonMapper json;
+	private final CurrentUser user;
 
-	RunStore(JdbcClient jdbc, JsonMapper json) {
+	RunStore(JdbcClient jdbc, JsonMapper json, CurrentUser user) {
+		this.user = user;
 		this.jdbc = jdbc;
 		this.json = json;
 	}
@@ -57,7 +61,7 @@ public class RunStore {
 	}
 
 	public Optional<Run> find(long runId) {
-		return jdbc.sql(SELECT_RUN + " where id = ?").param(runId).query(this::run).optional();
+		return jdbc.sql(SELECT_RUN + " where id = ? and" + OWN).params(runId, user.id()).query(this::run).optional();
 	}
 
 	Optional<Run> findByEvent(long eventId) {
@@ -66,14 +70,15 @@ public class RunStore {
 
 	/** Newest first. */
 	public List<Run> latest(int limit) {
-		return jdbc.sql(SELECT_RUN + " order by id desc limit ?").param(limit).query(this::run).list();
+		return jdbc.sql(SELECT_RUN + " where" + OWN + " order by id desc limit ?").params(user.id(), limit)
+				.query(this::run).list();
 	}
 
 	/** Newest first, whatever the workflow was called at the time. */
 	public List<Run> latestOf(long workflowId, int limit) {
 		var ofWorkflow = " where event_id in (select id from webhook_event where workflow_id = ?)";
-		return jdbc.sql(SELECT_RUN + ofWorkflow + " order by id desc limit ?")
-				.params(workflowId, limit)
+		return jdbc.sql(SELECT_RUN + ofWorkflow + " and" + OWN + " order by id desc limit ?")
+				.params(workflowId, user.id(), limit)
 				.query(this::run)
 				.list();
 	}
@@ -93,6 +98,18 @@ public class RunStore {
 	/** The body of the event that started the run. */
 	public byte[] triggerBody(long eventId) {
 		return jdbc.sql("select body from webhook_event where id = ?").param(eventId).query(byte[].class).single();
+	}
+
+	/** Whom the work on an event is done for, or empty if it is gone. */
+	Optional<Long> ownerOfEvent(long eventId) {
+		return jdbc.sql("select owner_id from webhook_event where id = ?").param(eventId).query(Long.class).optional();
+	}
+
+	/** Whom the work on a run is done for, or empty if it is gone. */
+	public Optional<Long> ownerOfRun(long runId) {
+		return jdbc.sql("""
+				select event.owner_id from run join webhook_event event on event.id = run.event_id where run.id = ?""")
+				.param(runId).query(Long.class).optional();
 	}
 
 	Optional<String> eventWorkflow(long eventId) {
@@ -161,9 +178,9 @@ public class RunStore {
 				update run_step set status = 'succeeded', output = ?::jsonb, stops = ?, port = ?, finished_at = now(),
 					done_order = nextval('run_step_done'),
 					-- the one there is now: another made later under the same name is not it
-					undo_connection = (select id from connection where name = ?)
+					undo_connection = (select id from connection where name = ? and owner_id = ?)
 				where run_id = ? and node_id = ? and item = ?""")
-				.params(toJson(output), stops, port, undoConnection, runId, nodeId, item)
+				.params(toJson(output), stops, port, undoConnection, user.id(), runId, nodeId, item)
 				.update();
 	}
 
@@ -190,13 +207,13 @@ public class RunStore {
 
 	/** Every run with a step held by this connection. Those that are paused are queued. */
 	List<Held> releaseHeldBy(String connection) {
-		var runs = " id in (select run_id from run_step where status = 'paused' and paused_by = ?)";
+		var runs = " id in (select run_id from run_step where status = 'paused' and paused_by = ?) and" + OWN;
 		var paused = jdbc.sql("update run set status = 'queued' where status = 'paused' and" + runs + " returning event_id")
-				.param(connection)
+				.params(connection, user.id())
 				.query((row, n) -> new Held(row.getLong("event_id"), true))
 				.list();
 		var others = jdbc.sql("select event_id from run where status in ('running', 'waiting', 'retrying') and" + runs)
-				.param(connection)
+				.params(connection, user.id())
 				.query((row, n) -> new Held(row.getLong("event_id"), false))
 				.list();
 		return Stream.concat(paused.stream(), others.stream()).toList();
@@ -235,8 +252,9 @@ public class RunStore {
 		var eventId = jdbc.sql("""
 				update run set status = 'queued', finished_at = null
 				where id = ? and status = 'parked' and not exists (select 1 from undo where undo.run_id = run.id)
+					and event_id in (select id from webhook_event where owner_id = ?)
 				returning event_id""")
-				.param(runId)
+				.params(runId, user.id())
 				.query(Long.class)
 				.optional();
 		if (eventId.isPresent()) {

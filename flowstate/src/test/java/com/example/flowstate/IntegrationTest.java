@@ -1,5 +1,6 @@
 package com.example.flowstate;
 
+import org.junit.jupiter.api.extension.ExtendWith;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -16,6 +17,7 @@ import org.springframework.context.annotation.Import;
 		// bcrypt of IntegrationTest.PASSWORD, for tests only
 		"flowstate.owner.password-hash=" + IntegrationTest.PASSWORD_HASH })
 @Import(TestDatabase.class)
+@ExtendWith(AsOwner.class)
 public @interface IntegrationTest {
 
 	String USERNAME = "owner";

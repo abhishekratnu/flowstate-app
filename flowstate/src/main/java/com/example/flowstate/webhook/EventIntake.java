@@ -1,5 +1,6 @@
 package com.example.flowstate.webhook;
 
+import com.example.flowstate.user.CurrentUser;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -19,8 +20,10 @@ public class EventIntake {
 	private final JdbcClient jdbc;
 	private final RunStore runs;
 	private final SchedulerClient scheduler;
+	private final CurrentUser user;
 
-	EventIntake(JdbcClient jdbc, RunStore runs, SchedulerClient scheduler) {
+	EventIntake(JdbcClient jdbc, RunStore runs, SchedulerClient scheduler, CurrentUser user) {
+		this.user = user;
 		this.jdbc = jdbc;
 		this.runs = runs;
 		this.scheduler = scheduler;
@@ -30,10 +33,12 @@ public class EventIntake {
 	@Transactional
 	public Optional<Long> accept(Workflow workflow, String eventId, byte[] body) {
 		return jdbc.sql("""
-				insert into webhook_event (workflow_id, workflow, event_id, body) values (?, ?, ?, ?)
+				insert into webhook_event (workflow_id, workflow, event_id, body, owner_id)
+				values (?, ?, ?, ?, coalesce((select owner_id from workflow where id = ?), ?))
 				on conflict (workflow_id, event_id) do nothing
 				returning id""")
-				.params(workflow.id(), workflow.name(), eventId, body)
+				// the workflow's owner; failing that, whoever this is being done for
+				.params(workflow.id(), workflow.name(), eventId, body, workflow.id(), user.find().orElse(null))
 				.query(Long.class)
 				.optional()
 				.flatMap(id -> {

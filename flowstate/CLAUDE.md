@@ -69,7 +69,7 @@ One per session, tests first. Large ones may take more than one. Details are in 
 14. Polling triggers (after open sign-up)
 15. More apps (incoming webhooks for GitHub, Stripe, HubSpot, Instagram done)
 16. Accounts (done)
-17. Separate data
+17. Separate data (done)
 18. Secrets per user
 19. Safe for strangers
 20. Connect with one click

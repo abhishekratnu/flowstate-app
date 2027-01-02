@@ -1,5 +1,6 @@
 package com.example.flowstate.schedule;
 
+import com.example.flowstate.user.CurrentUser;
 import java.time.Clock;
 import java.time.Instant;
 
@@ -31,9 +32,11 @@ public class ScheduleFirer {
 	private final TransactionTemplate transaction;
 	private final JsonMapper json;
 	private final Clock clock;
+	private final CurrentUser user;
 
 	ScheduleFirer(Schedules schedules, WorkflowStore workflows, EventIntake intake, TransactionTemplate transaction,
-			JsonMapper json, Clock clock) {
+			JsonMapper json, Clock clock, CurrentUser user) {
+		this.user = user;
 		this.schedules = schedules;
 		this.workflows = workflows;
 		this.intake = intake;
@@ -48,7 +51,15 @@ public class ScheduleFirer {
 		var now = clock.instant();
 		for (var id : schedules.due(now)) {
 			try {
-				transaction.executeWithoutResult(status -> fire(id, now));
+				var owner = workflows.ownerOf(id);
+				if (owner.isEmpty()) {
+					schedules.remove(id);
+					continue;
+				}
+				user.<Void, RuntimeException>as(owner.get(), () -> {
+					transaction.executeWithoutResult(status -> fire(id, now));
+					return null;
+				});
 			}
 			catch (RuntimeException e) {
 				// it stays due, and the others still run

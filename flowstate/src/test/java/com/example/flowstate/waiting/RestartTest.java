@@ -24,6 +24,7 @@ class RestartTest {
 			long run;
 			String address;
 			try (var first = app(database)) {
+				first.getBean(com.example.flowstate.user.CurrentUser.class).actAsOwner();
 				var waiting = WaitTests.invoice("restart", "1h");
 				var nodes = waiting.nodes().stream().map(node -> node.type().equals("record")
 						? new com.example.flowstate.workflow.Graph.Node(node.id(), "log") : node).toList();
@@ -34,6 +35,7 @@ class RestartTest {
 				run = first.getBean(EventIntake.class)
 						.accept(workflow, "one", "{\"order_id\":\"A\"}".getBytes()).orElseThrow();
 				await(() -> status(first, run).equals("waiting"));
+				com.example.flowstate.user.CurrentUser.stopActing();
 			}
 			try (var second = app(database)) {
 				var port = second.getEnvironment().getRequiredProperty("local.server.port", Integer.class);

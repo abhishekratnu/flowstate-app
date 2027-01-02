@@ -1,5 +1,7 @@
 package com.example.flowstate.maintenance;
 
+import com.example.flowstate.user.CurrentUser;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -28,10 +30,12 @@ class ParkedRunAlert {
 	private final String to;
 	private final String from;
 	private final String publicUrl;
+	private final CurrentUser user;
 
 	ParkedRunAlert(RunStore runs, ObjectProvider<JavaMailSender> sender, @Value("${spring.mail.host:}") String host,
 			@Value("${flowstate.alert.email:}") String to, @Value("${flowstate.mail.from:}") String from,
-			@Value("${flowstate.public-url:}") String publicUrl) {
+			@Value("${flowstate.public-url:}") String publicUrl, CurrentUser user) {
+		this.user = user;
 		this.runs = runs;
 		this.sender = host.isBlank() ? null : sender.getIfAvailable();
 		this.to = to.strip();
@@ -49,6 +53,10 @@ class ParkedRunAlert {
 			return;
 		}
 		try {
+			// the alert address is the owner's: other accounts' workflows are not theirs to hear about
+			if (!runs.ownerOfRun(parked.runId()).equals(Optional.of(user.ownerId()))) {
+				return;
+			}
 			var run = runs.find(parked.runId()).orElseThrow();
 			var failed = runs.steps(run.id()).stream()
 					.filter(step -> step.status().equals("failed"))

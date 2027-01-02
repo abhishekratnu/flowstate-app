@@ -1,5 +1,6 @@
 package com.example.flowstate.connection;
 
+import com.example.flowstate.user.CurrentUser;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -36,26 +37,29 @@ public class ConnectionStore {
 			from connection""";
 
 	private final JdbcClient jdbc;
+	private final CurrentUser user;
 
-	ConnectionStore(JdbcClient jdbc) {
+	ConnectionStore(JdbcClient jdbc, CurrentUser user) {
+		this.user = user;
 		this.jdbc = jdbc;
 	}
 
 	List<Row> all() {
-		return jdbc.sql(SELECT + " order by name").query(this::row).list();
+		return jdbc.sql(SELECT + " where owner_id = ? order by name").param(user.id()).query(this::row).list();
 	}
 
 	Optional<Row> find(long id) {
-		return jdbc.sql(SELECT + " where id = ?").param(id).query(this::row).optional();
+		return jdbc.sql(SELECT + " where id = ? and owner_id = ?").params(id, user.id()).query(this::row).optional();
 	}
 
 	Optional<Row> find(String name) {
-		return jdbc.sql(SELECT + " where name = ?").param(name).query(this::row).optional();
+		return jdbc.sql(SELECT + " where name = ? and owner_id = ?").params(name, user.id()).query(this::row).optional();
 	}
 
 	/** Needs a transaction. Nobody else can change it, or renew its token, until that ends. */
 	Optional<Row> lock(String name) {
-		return jdbc.sql(SELECT + " where name = ? for update").param(name).query(this::row).optional();
+		return jdbc.sql(SELECT + " where name = ? and owner_id = ? for update").params(name, user.id()).query(this::row)
+				.optional();
 	}
 
 	/**
@@ -63,8 +67,9 @@ public class ConnectionStore {
 	 * Waits for a reconnect that is under way, and makes a later one wait, so that neither misses the other.
 	 */
 	public boolean anyReady(Collection<String> names) {
-		var broken = jdbc.sql("select name, status from connection where name in (:names) order by id for share")
+		var broken = jdbc.sql("select name, status from connection where name in (:names) and owner_id = :owner order by id for share")
 				.param("names", names)
+				.param("owner", user.id())
 				.query((row, n) -> row.getString("status").equals(RECONNECT_NEEDED) ? row.getString("name") : "")
 				.list();
 		return !broken.containsAll(names);
@@ -77,10 +82,10 @@ public class ConnectionStore {
 
 	void insert(Row row) {
 		jdbc.sql("""
-				insert into connection (id, app, name, credentials, expires_at, hosts, header, prefix)
-				values (?, ?, ?, ?, ?, ?, ?, ?)""")
+				insert into connection (id, app, name, credentials, expires_at, hosts, header, prefix, owner_id)
+				values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
 				.params(row.id(), row.app(), row.name(), row.credentials(), utc(row.expiresAt()), row.hosts(),
-						row.header(), row.prefix())
+						row.header(), row.prefix(), user.id())
 				.update();
 	}
 
@@ -99,25 +104,25 @@ public class ConnectionStore {
 	}
 
 	boolean delete(long id) {
-		return jdbc.sql("delete from connection where id = ?").param(id).update() == 1;
+		return jdbc.sql("delete from connection where id = ? and owner_id = ?").params(id, user.id()).update() == 1;
 	}
 
 	void savePending(byte[] stateHash, Pending pending, Instant expiresAt) {
 		jdbc.sql("delete from oauth_state where expires_at < now()").update();
 		jdbc.sql("""
-				insert into oauth_state (state_hash, app, name, connection_id, verifier, redirect_uri, expires_at)
-				values (?, ?, ?, ?, ?, ?, ?)""")
+				insert into oauth_state (state_hash, app, name, connection_id, verifier, redirect_uri, expires_at, owner_id)
+				values (?, ?, ?, ?, ?, ?, ?, ?)""")
 				.params(stateHash, pending.app(), pending.name(), pending.connectionId(), pending.verifier(),
-						pending.redirectUri(), utc(expiresAt))
+						pending.redirectUri(), utc(expiresAt), user.id())
 				.update();
 	}
 
 	/** Can only be had once, even by two requests at the same moment. */
 	Optional<Pending> takePending(byte[] stateHash) {
 		return jdbc.sql("""
-				with taken as (delete from oauth_state where state_hash = ? returning *)
+				with taken as (delete from oauth_state where state_hash = ? and owner_id = ? returning *)
 				select * from taken where expires_at > now()""")
-				.param(stateHash)
+				.params(stateHash, user.id())
 				.query((row, n) -> new Pending(row.getString("app"), row.getString("name"),
 						row.getObject("connection_id", Long.class), row.getBytes("verifier"),
 						row.getString("redirect_uri")))

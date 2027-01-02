@@ -226,6 +226,9 @@ class ConnectionFlowTest {
 		perform(get("/api/catalog")).andExpect(jsonPath("$.connections[0]").value("shop"));
 	}
 
+	@Autowired
+	com.example.flowstate.user.CurrentUser users;
+
 	@Test
 	void aTokenThatRanOutIsRenewedOnceEvenWhenManyAskAtTheSameTime() throws Exception {
 		provider.expiresIn = 1;
@@ -234,7 +237,8 @@ class ConnectionFlowTest {
 		provider.slowness = 200;
 
 		try (var pool = Executors.newFixedThreadPool(5)) {
-			Callable<String> ask = () -> connections.access("shop").value();
+			var owner = users.ownerId();
+			Callable<String> ask = () -> users.<String, Exception>as(owner, () -> connections.access("shop").value());
 			var tokens = pool.invokeAll(List.of(ask, ask, ask, ask, ask));
 			var first = tokens.getFirst().get();
 			for (var token : tokens) {

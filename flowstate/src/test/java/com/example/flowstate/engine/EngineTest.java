@@ -222,7 +222,7 @@ class EngineTest {
 	@Test
 	void anEventWithoutARunGetsOne() {
 		var eventId = jdbc.sql("""
-				insert into webhook_event (workflow, event_id, body) values ('first', 'evt_old', ''::bytea)
+				insert into webhook_event (workflow, event_id, body, owner_id) values ('first', 'evt_old', ''::bytea, (select id from app_user where owner))
 				returning id""").query(Long.class).single();
 
 		queue(eventId);

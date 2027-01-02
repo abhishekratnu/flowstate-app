@@ -1,5 +1,6 @@
 package com.example.flowstate.undo;
 
+import com.example.flowstate.user.CurrentUser;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -39,8 +40,10 @@ class UndoPlan {
 	private final StepRunner steps;
 	private final HttpStep http;
 	private final JsonMapper json;
+	private final CurrentUser user;
 
-	UndoPlan(JdbcClient jdbc, RunStore runs, StepRunner steps, HttpStep http, JsonMapper json) {
+	UndoPlan(JdbcClient jdbc, RunStore runs, StepRunner steps, HttpStep http, JsonMapper json, CurrentUser user) {
+		this.user = user;
 		this.jdbc = jdbc;
 		this.runs = runs;
 		this.steps = steps;
@@ -102,7 +105,7 @@ class UndoPlan {
 		var config = (Map<String, Object>) node.config().get("undo");
 		if (config.get("connection") != null) {
 			var name = String.valueOf(config.get("connection"));
-			var now = jdbc.sql("select id from connection where name = ?").param(name).query(Long.class).optional();
+			var now = jdbc.sql("select id from connection where name = ? and owner_id = ?").params(name, user.id()).query(Long.class).optional();
 			if (now.isEmpty() || !now.get().equals(row.connection())) {
 				throw new IllegalArgumentException("the connection " + name + " this step used is gone; one made"
 						+ " again under that name may be for another account");

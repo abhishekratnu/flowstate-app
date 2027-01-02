@@ -1,5 +1,6 @@
 package com.example.flowstate.waiting;
 
+import com.example.flowstate.user.CurrentUser;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -48,8 +49,10 @@ public class Waits {
 	private final JdbcClient jdbc;
 	private final ApplicationEventPublisher events;
 	private final JsonMapper json;
+	private final CurrentUser user;
 
-	Waits(JdbcClient jdbc, ApplicationEventPublisher events, JsonMapper json) {
+	Waits(JdbcClient jdbc, ApplicationEventPublisher events, JsonMapper json, CurrentUser user) {
+		this.user = user;
 		this.jdbc = jdbc;
 		this.events = events;
 		this.json = json;
@@ -197,8 +200,15 @@ public class Waits {
 
 	/** The last event that reached an address. */
 	public Optional<byte[]> latest(String address) {
-		return jdbc.sql("select body from wait_event where address = ? order by received_at desc, id desc limit 1")
-				.param(address)
+		// only of an address one's own workflow has: a draft can name any
+		return jdbc.sql("""
+				select body from wait_event where address = ? and exists (select 1 from workflow
+					join workflow_version version
+						on version.workflow_id = workflow.id and version.version = workflow.version
+					cross join jsonb_array_elements(version.definition -> 'graph' -> 'nodes') node
+					where workflow.owner_id = ? and node -> 'config' ->> 'address' = wait_event.address)
+				order by received_at desc, id desc limit 1""")
+				.params(address, user.id())
 				.query((found, n) -> found.getBytes(1))
 				.optional();
 	}

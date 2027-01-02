@@ -76,8 +76,12 @@ were unfinished when the dump was made carry on after a restore, so a step may h
 The owner, set in `.env`, always signs in. Others can have accounts only if `FLOWSTATE_SIGNUP_OPEN=true`,
 which needs the `FLOWSTATE_SMTP_*` settings and `FLOWSTATE_PUBLIC_URL`.
 
-**Leave it closed.** Workflows, runs, connections and secrets are still shared, so every account sees and
-changes all of them. That changes with milestones 17 to 19 in `PLAN.md`.
+**Leave it closed.** Each account sees only its own workflows, runs and connections, but the server's
+secrets are still shared: any account can use every `_WEBHOOK_SECRET` and `FLOWSTATE_SECRET_` variable, and
+an `http` step can reach the server's own network. Milestones 18 and 19 in `PLAN.md` close that.
+
+Names of workflows and connections need only be unique within an account. Deleting an account removes its
+data. The workflows file and `FLOWSTATE_ALERT_EMAIL` are the owner's alone.
 
 - **Signing up** asks only for an email address. The link sent there, good once and for an hour, is where the
   password (12 characters or more) is chosen. A forgotten password works the same way, at `/forgot`.

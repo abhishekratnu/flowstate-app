@@ -73,7 +73,7 @@ class AccountService implements SmartInitializingSingleton {
 			throw new IllegalStateException(
 					"FLOWSTATE_SIGNUP_OPEN needs FLOWSTATE_SMTP_HOST and FLOWSTATE_MAIL_FROM to be set");
 		}
-		LOG.warn("sign-up is open, but workflows, runs and connections are still shared by every account");
+		LOG.warn("sign-up is open, but every account can still use the server's secrets and reach its network");
 	}
 
 	boolean signupOpen() {

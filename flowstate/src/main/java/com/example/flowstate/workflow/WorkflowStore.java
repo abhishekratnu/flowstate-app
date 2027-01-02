@@ -1,5 +1,6 @@
 package com.example.flowstate.workflow;
 
+import com.example.flowstate.user.CurrentUser;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -29,29 +30,38 @@ public class WorkflowStore {
 
 	private final JdbcClient jdbc;
 	private final JsonMapper json;
+	private final CurrentUser user;
 
-	WorkflowStore(JdbcClient jdbc, JsonMapper json) {
+	WorkflowStore(JdbcClient jdbc, JsonMapper json, CurrentUser user) {
+		this.user = user;
 		this.jdbc = jdbc;
 		this.json = json;
 	}
 
 	public List<Workflow> all() {
-		return jdbc.sql(SELECT + " order by w.name").query(this::workflow).list();
+		return jdbc.sql(SELECT + " where w.owner_id = ? order by w.name").param(user.id()).query(this::workflow).list();
 	}
 
 	public Optional<Workflow> find(long id) {
-		return jdbc.sql(SELECT + " where w.id = ?").param(id).query(this::workflow).optional();
+		return jdbc.sql(SELECT + " where w.id = ? and w.owner_id = ?").params(id, user.id()).query(this::workflow).optional();
 	}
 
 	/** Needs a transaction. */
 	Optional<Workflow> lock(long id) {
-		return jdbc.sql(SELECT + " where w.id = ? for update of w").param(id).query(this::workflow).optional();
+		return jdbc.sql(SELECT + " where w.id = ? and w.owner_id = ? for update of w").params(id, user.id())
+				.query(this::workflow).optional();
 	}
 
 	public Optional<Workflow> findByName(String name) {
-		return jdbc.sql(SELECT + " where w.name = ?").param(name).query(this::workflow).optional();
+		return jdbc.sql(SELECT + " where w.name = ? and w.owner_id = ?").params(name, user.id()).query(this::workflow).optional();
 	}
 
+	/** For work that starts from the workflow rather than from someone signed in. */
+	public Optional<Long> ownerOf(long id) {
+		return jdbc.sql("select owner_id from workflow where id = ?").param(id).query(Long.class).optional();
+	}
+
+	/** Whoever's it is: an address is how a sender names it. */
 	public Optional<Workflow> findByHookId(String hookId) {
 		return jdbc.sql(SELECT + " where w.hook_id = ?").param(hookId).query(this::workflow).optional();
 	}
@@ -70,16 +80,17 @@ public class WorkflowStore {
 				select w.id, v.definition ->> 'name' as name, w.hook_id, w.enabled, v.version,
 					v.definition::text as definition
 				from workflow w join workflow_version v on v.workflow_id = w.id
-				where w.id = ? and v.version = ?""")
-				.params(id, version)
+				where w.id = ? and v.version = ? and w.owner_id = ?""")
+				.params(id, version, user.id())
 				.query(this::workflow)
 				.optional();
 	}
 
 	/** Needs a transaction, as the two writes belong together. */
 	long insert(String hookId, boolean enabled, Definition definition) {
-		var id = jdbc.sql("insert into workflow (name, hook_id, enabled, version) values (?, ?, ?, 1) returning id")
-				.params(definition.name(), hookId, enabled)
+		var id = jdbc.sql(
+				"insert into workflow (name, hook_id, enabled, version, owner_id) values (?, ?, ?, 1, ?) returning id")
+				.params(definition.name(), hookId, enabled, user.id())
 				.query(Long.class)
 				.single();
 		insertVersion(id, 1, definition);
@@ -127,14 +138,18 @@ public class WorkflowStore {
 						join workflow_version version
 							on version.workflow_id = workflow.id and version.version = workflow.version
 						cross join jsonb_array_elements(version.definition -> 'graph' -> 'nodes') node
-						where workflow.id <> ? and node -> 'config' ->> 'address' = ?)""")
-				.params(address, workflowId, workflowId, address)
+						where workflow.id <> ? and node -> 'config' ->> 'address' = ?)
+					or exists (select 1 from run_wait wait
+						join run on run.id = wait.run_id
+						join webhook_event event on event.id = run.event_id
+						where wait.address = ? and event.owner_id <> ?)""")
+				.params(address, workflowId, workflowId, address, address, user.id())
 				.query(Boolean.class)
 				.single();
 	}
 
 	boolean delete(long id) {
-		return jdbc.sql("delete from workflow where id = ?").param(id).update() == 1;
+		return jdbc.sql("delete from workflow where id = ? and owner_id = ?").params(id, user.id()).update() == 1;
 	}
 
 	/** @return false if the name was taken from the file before */
@@ -146,8 +161,8 @@ public class WorkflowStore {
 
 	/** Events accepted while workflows lived only in the file were kept under their name. */
 	void adoptEvents(long id, String name) {
-		jdbc.sql("update webhook_event set workflow_id = ? where workflow = ? and workflow_id is null")
-				.params(id, name)
+		jdbc.sql("update webhook_event set workflow_id = ? where workflow = ? and workflow_id is null and owner_id = ?")
+				.params(id, name, user.id())
 				.update();
 	}
 

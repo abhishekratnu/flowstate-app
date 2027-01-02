@@ -61,8 +61,8 @@ class OldEventsTest {
 	@Test
 	void anOldEventWithoutARunGoesUnlessItIsStillQueued() {
 		var sql = """
-				insert into webhook_event (workflow, event_id, body, received_at)
-				values ('w', ?, ''::bytea, now() - interval '31 days') returning id""";
+				insert into webhook_event (workflow, event_id, body, received_at, owner_id)
+				values ('w', ?, ''::bytea, now() - interval '31 days', (select id from app_user where owner)) returning id""";
 		jdbc.sql(sql).param("forgotten").query(Long.class).single();
 		var queued = jdbc.sql(sql).param("queued").query(Long.class).single();
 		jdbc.sql("""
@@ -77,8 +77,8 @@ class OldEventsTest {
 	@Test
 	void moreThanOneBatchIsDeletedInOneGo() {
 		jdbc.sql("""
-				insert into webhook_event (workflow, event_id, body, received_at)
-				select 'w', n::text, ''::bytea, now() - interval '31 days' from generate_series(1, 1200) n""").update();
+				insert into webhook_event (workflow, event_id, body, received_at, owner_id)
+				select 'w', n::text, ''::bytea, now() - interval '31 days', (select id from app_user where owner) from generate_series(1, 1200) n""").update();
 
 		assertThat(old.delete()).isEqualTo(1200);
 	}

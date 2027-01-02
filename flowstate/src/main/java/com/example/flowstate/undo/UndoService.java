@@ -96,6 +96,8 @@ public class UndoService {
 	 */
 	@Transactional
 	public void decide(long runId, long actionId, boolean sendAgain, String who) {
+		// also refuses a run that is someone else's
+		find(runId);
 		if (!store.lock(runId).orElse("").equals("stopped")) {
 			return;
 		}
