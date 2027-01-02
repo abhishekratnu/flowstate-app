@@ -5,8 +5,8 @@ A workflow is one trigger (webhook, schedule, polling or manual) plus a graph of
 merging and loops over lists. Workflows are built in a visual editor and stored, versioned, in Postgres,
 with YAML import and export.
 It runs on one server. Today there is one user (the owner). Agreed on 2026-12-31: anyone will be able to
-create an account (milestones 16 to 21 in `PLAN.md`). 16 to 19 are done; sign-up stays closed until there
-are terms and a privacy policy (stage E).
+create an account (milestones 16 to 21 in `PLAN.md`). 16 to 19 are done; sign-up stays closed until the
+owner has approved the terms and privacy pages (stage E).
 
 ## Stack
 

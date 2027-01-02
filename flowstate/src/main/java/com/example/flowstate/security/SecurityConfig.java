@@ -57,7 +57,7 @@ public class SecurityConfig {
 						// says only whether the app is up, for whatever watches it
 						.requestMatchers("/actuator/health").permitAll()
 						// getting an account, or getting back into one
-						.requestMatchers("/signup", "/forgot", "/password").permitAll()
+						.requestMatchers("/signup", "/forgot", "/password", "/terms", "/privacy").permitAll()
 						.anyRequest().authenticated())
 				.csrf(csrf -> csrf.ignoringRequestMatchers(HOOKS))
 				.formLogin(form -> form.loginPage("/login").permitAll())

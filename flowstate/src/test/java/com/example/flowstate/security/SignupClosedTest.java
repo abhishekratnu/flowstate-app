@@ -22,6 +22,15 @@ class SignupClosedTest {
 	@Autowired
 	MockMvc mvc;
 
+	/** So that they can be read and approved before anyone can sign up. */
+	@Test
+	void theTermsAndPrivacyPagesCanBeReadAlready() throws Exception {
+		mvc.perform(get("/privacy")).andExpect(status().isOk())
+				.andExpect(content().string(Matchers.containsString("30 days")));
+		mvc.perform(get("/terms")).andExpect(status().isOk())
+				.andExpect(content().string(Matchers.containsString("FLOWSTATE_CONTACT_EMAIL")));
+	}
+
 	@Test
 	void thereIsNoSigningUp() throws Exception {
 		mvc.perform(get("/signup")).andExpect(status().isNotFound());

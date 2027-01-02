@@ -76,7 +76,9 @@ were unfinished when the dump was made carry on after a restore, so a step may h
 The owner, set in `.env`, always signs in. Others can have accounts only if `FLOWSTATE_SIGNUP_OPEN=true`,
 which needs the `FLOWSTATE_SMTP_*` settings and `FLOWSTATE_PUBLIC_URL`.
 
-**Leave it closed** until you have terms and a privacy policy (stage E in `PLAN.md`).
+Before opening it, set `FLOWSTATE_OPERATOR_NAME` and `FLOWSTATE_CONTACT_EMAIL`, which everyone can see, and
+read `/terms` and `/privacy`. They are drafts that describe what the code does, not legal advice. Signing up
+needs a tick to agree to them.
 
 Each account sees only its own workflows, runs, connections and secrets. Anyone but the owner:
 

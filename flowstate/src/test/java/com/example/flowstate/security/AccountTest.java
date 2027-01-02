@@ -37,7 +37,8 @@ import com.example.flowstate.IntegrationTest;
 @AutoConfigureMockMvc
 @TestPropertySource(properties = { "flowstate.signup.open=true", "spring.mail.host=mail.test",
 		"flowstate.mail.from=flow@example.com", "flowstate.public-url=https://flow.example.com",
-		"flowstate.login.max-attempts=50" })
+		"flowstate.login.max-attempts=50", "flowstate.operator.name=Test Operator",
+		"flowstate.contact-email=help@example.com" })
 class AccountTest {
 
 	private static final String PASSWORD = "a-long-enough-password";
@@ -122,7 +123,8 @@ class AccountTest {
 	@Test
 	void oneAddressIsNotFloodedWithEmail() throws Exception {
 		ask("/signup", "a@example.com");
-		mvc.perform(post("/signup").with(csrf()).param("email", "a@example.com")).andExpect(status().isOk());
+		mvc.perform(post("/signup").with(csrf()).param("email", "a@example.com").param("agree", "yes"))
+				.andExpect(status().isOk());
 
 		Mockito.verify(mail, Mockito.after(300).times(1)).send(any(MimeMessage.class));
 	}
@@ -149,13 +151,31 @@ class AccountTest {
 		mvc.perform(get("/account")).andExpect(status().is3xxRedirection());
 	}
 
+	@Test
+	void nobodySignsUpWithoutAgreeing() throws Exception {
+		mvc.perform(get("/signup")).andExpect(content().string(Matchers.allOf(Matchers.containsString("name=\"agree\""),
+				Matchers.containsString("href=\"/terms\""), Matchers.containsString("href=\"/privacy\""))));
+
+		mvc.perform(post("/signup").with(csrf()).param("email", "a@example.com")).andExpect(status().isBadRequest());
+
+		Mockito.verify(mail, Mockito.after(300).never()).send(any(MimeMessage.class));
+	}
+
+	@Test
+	void theTermsAndPrivacyPagesNameWhoRunsIt() throws Exception {
+		for (var page : new String[] { "/terms", "/privacy" }) {
+			mvc.perform(get(page)).andExpect(status().isOk()).andExpect(content().string(Matchers.allOf(
+					Matchers.containsString("Test Operator"), Matchers.containsString("help@example.com"))));
+		}
+	}
+
 	private long users() {
 		return jdbc.sql("select count(*) from app_user where not owner").query(Long.class).single();
 	}
 
 	private String ask(String path, String email) throws Exception {
 		Mockito.clearInvocations(mail);
-		mvc.perform(post(path).with(csrf()).param("email", email)).andExpect(status().isOk());
+		mvc.perform(post(path).with(csrf()).param("email", email).param("agree", "yes")).andExpect(status().isOk());
 		var sent = ArgumentCaptor.forClass(MimeMessage.class);
 		Mockito.verify(mail, Mockito.timeout(5000)).send(sent.capture());
 		var found = Pattern.compile("https://flow\\.example\\.com/password\\?token=([A-Za-z0-9_-]+)")

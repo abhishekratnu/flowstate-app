@@ -4,7 +4,7 @@ How this project works, explained for someone who knows nothing about it: the lo
 technology and the code. It is updated after every implementation (see the log at the end).
 
 Current state: **milestones 1 to 13 and 16 to 19 are built, and the GitHub part of 20,** plus incoming webhooks for GitHub, Stripe, HubSpot and
-Instagram. 424 server tests and 73 editor tests passed on 2027-01-02.
+Instagram. 428 server tests and 73 editor tests passed on 2027-01-02.
 GitHub events and email have been tried against the real services; the other apps have not.
 
 ---
@@ -950,6 +950,11 @@ An event over the limit is answered `429`, so the sender knows it was not taken.
 workers goes to the back of the queue. Saved workflow versions and editor samples are not counted in the
 stored data.
 
+**Terms and privacy.** [LegalPages.java](src/main/java/com/example/flowstate/security/LegalPages.java) serves
+`/terms` and `/privacy` to anyone, and signing up needs a tick to agree. Sign-up cannot be opened until the
+operator's name and contact email are set. The pages describe what the code keeps, so change them when that
+changes.
+
 **Suspending.** The owner's **Account** page lists the other accounts. A suspended one cannot sign in, its
 hook addresses answer 404, and its waiting runs are held. Nothing is deleted.
 
@@ -1068,3 +1073,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-31 | Milestone 17: every workflow, run and connection belongs to an account |
 | 2027-01-02 | Milestone 20, first part: GitHub App, **Connect GitHub**, and an App event trigger |
 | 2027-01-02 | Milestones 18 and 19: secrets per user, private addresses refused, limits, fair share of workers, suspension |
+| 2027-01-02 | Stage E, first part: terms and privacy pages, a box to agree at sign-up |

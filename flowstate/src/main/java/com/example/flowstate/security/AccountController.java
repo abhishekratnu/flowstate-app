@@ -38,7 +38,8 @@ class AccountController {
 		var note = request.getParameter("error") != null ? "<p>That did not match. Try again.</p>"
 				: request.getParameter("logout") != null ? "<p>You are signed out.</p>" : "";
 		var links = (accounts.signupOpen() ? "<p><a href=\"/signup\">Create an account</a></p>" : "")
-				+ (accounts.canEmail() ? "<p><a href=\"/forgot\">Forgot your password?</a></p>" : "");
+				+ (accounts.canEmail() ? "<p><a href=\"/forgot\">Forgot your password?</a></p>" : "")
+				+ "<p><a href=\"/terms\">Terms</a> · <a href=\"/privacy\">Privacy</a></p>";
 		return page(HttpStatus.OK, "Sign in", note + form(request, "/login", "Sign in",
 				field("username", "Email or username", "text", "username")
 						+ field("password", "Password", "password", "current-password")) + links);
@@ -46,12 +47,20 @@ class AccountController {
 
 	@GetMapping("/signup")
 	ResponseEntity<String> signup(HttpServletRequest request) {
-		return accounts.signupOpen() ? askFor(request, "/signup", "Create an account") : missing();
+		return accounts.signupOpen() ? page(HttpStatus.OK, "Create an account", signupForm(request)) : missing();
 	}
 
 	@PostMapping("/signup")
-	ResponseEntity<String> signup(HttpServletRequest request, @RequestParam String email) {
-		return accounts.signupOpen() ? send(request, email, true) : missing();
+	ResponseEntity<String> signup(HttpServletRequest request, @RequestParam String email,
+			@RequestParam(required = false) String agree) {
+		if (!accounts.signupOpen()) {
+			return missing();
+		}
+		if (agree == null) {
+			return page(HttpStatus.BAD_REQUEST, "Create an account",
+					"<p>Tick the box to agree before creating an account.</p>" + signupForm(request));
+		}
+		return send(request, email, true);
 	}
 
 	@GetMapping("/forgot")
@@ -166,6 +175,14 @@ class AccountController {
 				field("email", "Email", "email", "email")) + "<p><a href=\"/login\">Back to sign in</a></p>");
 	}
 
+	private static String signupForm(HttpServletRequest request) {
+		return form(request, "/signup", "Send me a link", field("email", "Email", "email", "email")
+				+ "<label><input type=\"checkbox\" name=\"agree\" value=\"yes\" required>I agree to the "
+				+ "<a href=\"/terms\" target=\"_blank\">terms</a> and the "
+				+ "<a href=\"/privacy\" target=\"_blank\">privacy policy</a></label>")
+				+ "<p><a href=\"/login\">Back to sign in</a></p>";
+	}
+
 	private static String passwordForm(HttpServletRequest request, String token) {
 		return form(request, "/password", "Save password",
 				"<input type=\"hidden\" name=\"token\" value=\"" + HtmlUtils.htmlEscape(token) + "\">"
@@ -191,7 +208,7 @@ class AccountController {
 		return page(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts", "<p>Wait a while and try again.</p>");
 	}
 
-	private static ResponseEntity<String> page(HttpStatus status, String title, String body) {
+	static ResponseEntity<String> page(HttpStatus status, String title, String body) {
 		return ResponseEntity.status(status).contentType(MediaType.parseMediaType("text/html;charset=UTF-8"))
 				// the address of the password page holds its token
 				.header("Referrer-Policy", "no-referrer")
@@ -200,6 +217,7 @@ class AccountController {
 						<meta name="viewport" content="width=device-width, initial-scale=1"><title>%s · Flowstate</title>
 						<style>body{font:16px system-ui,sans-serif;max-width:22rem;margin:4rem auto;padding:0 1rem}
 						label{display:block;margin-bottom:1rem}input{display:block;width:100%%;box-sizing:border-box;padding:.5rem;margin-top:.25rem}
+						input[type=checkbox]{display:inline;width:auto;margin:0 .5rem 0 0}
 						button{padding:.5rem 1rem}</style></head><body><h1>%s</h1>%s</body></html>"""
 						.formatted(title, title, body));
 	}

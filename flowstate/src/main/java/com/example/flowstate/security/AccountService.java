@@ -47,12 +47,14 @@ class AccountService implements SmartInitializingSingleton {
 	private final String from;
 	private final String publicUrl;
 	private final boolean open;
+	private final LegalPages legal;
 	private final SecureRandom random = new SecureRandom();
 
 	AccountService(AccountStore store, PasswordEncoder encoder, SessionRegistry sessions, OwnerProperties owner,
 			ObjectProvider<JavaMailSender> sender, @Value("${spring.mail.host:}") String host,
 			@Value("${flowstate.mail.from:}") String from, @Value("${flowstate.public-url}") String publicUrl,
-			@Value("${flowstate.signup.open}") boolean open) {
+			@Value("${flowstate.signup.open}") boolean open, LegalPages legal) {
+		this.legal = legal;
 		this.store = store;
 		this.encoder = encoder;
 		this.sessions = sessions;
@@ -69,6 +71,7 @@ class AccountService implements SmartInitializingSingleton {
 		if (!open) {
 			return;
 		}
+		legal.requireFilledIn();
 		if (sender == null) {
 			throw new IllegalStateException(
 					"FLOWSTATE_SIGNUP_OPEN needs FLOWSTATE_SMTP_HOST and FLOWSTATE_MAIL_FROM to be set");
