@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.flowstate.limits.Limits;
+import com.example.flowstate.secret.UserSecrets;
+import com.example.flowstate.user.CurrentUser;
 import com.example.flowstate.connection.Connections;
 import com.example.flowstate.connector.AppEvents;
 import com.example.flowstate.installation.InstallationStore;
@@ -90,6 +93,9 @@ class EditorController {
 	private static final Pattern VARIABLE = Pattern.compile("[A-Z][A-Z0-9_]*");
 	private static final String WEBHOOK_SECRET_SUFFIX = "_WEBHOOK_SECRET";
 
+	private final UserSecrets userSecrets;
+	private final CurrentUser user;
+	private final Limits limits;
 	private final List<Step> steps;
 	private final List<Connector> connectors;
 	private final ConfigurableEnvironment environment;
@@ -104,7 +110,11 @@ class EditorController {
 
 	EditorController(List<Step> steps, List<Connector> connectors, ConfigurableEnvironment environment,
 			WorkflowService workflows, Validator validator, Samples samples, StepRunner runner, EventIntake intake,
-			Connections accounts, JsonMapper json, Clock clock, Waits waits, InstallationStore installations) {
+			Connections accounts, JsonMapper json, Clock clock, Waits waits, InstallationStore installations,
+			UserSecrets userSecrets, CurrentUser user, Limits limits) {
+		this.userSecrets = userSecrets;
+		this.user = user;
+		this.limits = limits;
 		this.installations = installations;
 		this.waits = waits;
 		this.accounts = accounts;
@@ -120,12 +130,13 @@ class EditorController {
 		this.intake = intake;
 	}
 
-	/** Names only: the value of a variable never leaves the server. */
+	/** Names only: the value of a secret never leaves the server. Only the owner is shown server variables. */
 	@GetMapping("/catalog")
 	Catalog catalog() {
 		var variables = new TreeSet<String>();
+		var owner = limits.isOwner(user.id());
 		for (var source : environment.getPropertySources()) {
-			if (source instanceof EnumerablePropertySource<?> listed) {
+			if (owner && source instanceof EnumerablePropertySource<?> listed) {
 				for (var name : listed.getPropertyNames()) {
 					if (VARIABLE.matcher(name).matches() && hasValue(name)) {
 						variables.add(name);
@@ -133,20 +144,23 @@ class EditorController {
 				}
 			}
 		}
+		var saved = userSecrets.names();
+		variables.addAll(saved.stream().filter(name -> name.endsWith(WEBHOOK_SECRET_SUFFIX)).toList());
 		var webhookSecrets = new TreeMap<String, List<String>>();
 		for (var connector : connectors) {
 			webhookSecrets.put(connector.id(), variables.stream()
 					.filter(name -> name.endsWith(WEBHOOK_SECRET_SUFFIX) && canSign(connector, name))
 					.toList());
 		}
-		var secrets = variables.stream()
+		var secrets = new TreeSet<>(saved);
+		variables.stream()
 				.filter(name -> name.startsWith(Validator.SECRET_PREFIX))
 				.map(name -> name.substring(Validator.SECRET_PREFIX.length()))
-				.toList();
+				.forEach(secrets::add);
 		var types = steps.stream()
 				.map(step -> new StepType(step.type(), step.allowsSecrets(), step.info()))
 				.toList();
-		return new Catalog(types, webhookSecrets, secrets,
+		return new Catalog(types, webhookSecrets, List.copyOf(secrets),
 				accounts.all().stream().map(Connections.View::name).toList(), appTriggers());
 	}
 
@@ -163,7 +177,7 @@ class EditorController {
 
 	private boolean canSign(Connector connector, String variable) {
 		try {
-			connector.webhookVerifier().requireValidSecret(environment.getProperty(variable));
+			connector.webhookVerifier().requireValidSecret(userSecrets.signing(variable).orElse(null));
 			return true;
 		}
 		catch (IllegalArgumentException e) {

@@ -3,8 +3,9 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 13, 16 and 17 are built, and the GitHub part of 20,** plus incoming webhooks for GitHub, Stripe, HubSpot and
-Instagram. 352 server tests passed on 2026-12-31. No app's events have been tried against the real service.
+Current state: **milestones 1 to 13 and 16 to 19 are built, and the GitHub part of 20,** plus incoming webhooks for GitHub, Stripe, HubSpot and
+Instagram. 424 server tests and 73 editor tests passed on 2027-01-02.
+GitHub events and email have been tried against the real services; the other apps have not.
 
 ---
 
@@ -362,9 +363,9 @@ somewhere they choose, such as a private machine only your server can reach.
 ### Secrets
 
 An API usually wants a password-like **token**. Writing it in the workflow file would spread it
-around, so the file says `{{secret.CRM}}` and the value comes from the environment variable
-`FLOWSTATE_SECRET_CRM`. The prefix means a workflow can't read other variables, such as the
-database password.
+around, so the file says `{{secret.CRM}}` and the value is the secret called `CRM` that the workflow's owner saved (milestone 18).
+For the server's owner it may also come from the environment variable `FLOWSTATE_SECRET_CRM`. The prefix
+means a workflow can't read other variables, such as the database password.
 
 Secrets work only in `http`, because other steps would store or email them. Whatever that step
 records is **redacted**: the value is replaced by `[secret]`, even if the other server echoes it
@@ -902,7 +903,7 @@ four has been tried against the real service.
 A password is only ever chosen through an emailed link, so nobody can set one for an address they cannot
 read. Only a hash of the link is stored. The answer to "send me a link" is the same whether or not an
 account exists, and one address is sent at most one email every two minutes. Sign-up is off unless
-`FLOWSTATE_SIGNUP_OPEN` is true, and **should stay off**: nothing yet records who owns a workflow.
+`FLOWSTATE_SIGNUP_OPEN` is true.
 
 ### Milestone 17: whose data is whose
 
@@ -914,7 +915,43 @@ what the job is about (`user.as(owner, ...)` in the workers and the scheduler). 
 The stores put it in every query, so another account's record is simply not found (404). The exception is
 looking up a hook address, which is how a sender names a workflow.
 
-Still shared: the server's secrets, and its network. That is milestones 18 and 19.
+### Milestone 18: secrets per user
+
+Each account saves its own secrets under **Connections**: signing secrets for webhooks (names ending in
+`_WEBHOOK_SECRET`) and the values `{{secret.NAME}}` reads. [UserSecrets.java](src/main/java/com/example/flowstate/secret/UserSecrets.java)
+keeps them in `user_secret`, encrypted like connection keys, and the API only ever gives back names. A hook
+address is checked with the secret of whoever owns the workflow.
+
+The server's own variables are still read for the **owner**, who put them there, so the owner's workflows
+carry on unchanged. Nobody else can name, list or use one.
+
+### Milestone 19: safe for strangers
+
+**The network.** An `http` step of anyone but the owner may only reach addresses on the internet: not this
+server (`127.0.0.1`), not its network (`10.x`, `192.168.x`), not the cloud's settings address
+(`169.254.169.254`). Checking the name first and connecting afterwards would not do, because a name can
+answer differently the second time. So [GuardedClient.java](src/main/java/com/example/flowstate/engine/steps/GuardedClient.java)
+resolves the name itself and connects to exactly the addresses that passed.
+
+**Email.** The server's mail account writes to another user only at their own sign-in address.
+
+**Limits** for one account, set in `application.properties`; the owner has none:
+
+| Limit | Default |
+|---|---|
+| Workflows | 50 |
+| Runs started in 24 hours | 1000 |
+| Stored event and step data | 50 MB |
+| Emails in 24 hours | 50 |
+| Saved secrets | 50 |
+| Runs being worked on at once | 3 |
+
+An event over the limit is answered `429`, so the sender knows it was not taken. A run over the share of
+workers goes to the back of the queue. Saved workflow versions and editor samples are not counted in the
+stored data.
+
+**Suspending.** The owner's **Account** page lists the other accounts. A suspended one cannot sign in, its
+hook addresses answer 404, and its waiting runs are held. Nothing is deleted.
 
 ### Milestone 20, first part: the GitHub App
 
@@ -1030,3 +1067,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-31 | Plan: open sign-up agreed, milestones 16 to 21. Milestone 16: accounts, emailed password links, sign-up off by default |
 | 2026-12-31 | Milestone 17: every workflow, run and connection belongs to an account |
 | 2027-01-02 | Milestone 20, first part: GitHub App, **Connect GitHub**, and an App event trigger |
+| 2027-01-02 | Milestones 18 and 19: secrets per user, private addresses refused, limits, fair share of workers, suspension |

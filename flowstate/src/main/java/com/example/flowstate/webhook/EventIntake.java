@@ -10,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.flowstate.engine.RunJob;
 import com.example.flowstate.engine.RunStore;
+import com.example.flowstate.limits.LimitReached;
+import com.example.flowstate.limits.Limits;
 import com.example.flowstate.workflow.Workflow;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 
@@ -21,8 +23,10 @@ public class EventIntake {
 	private final RunStore runs;
 	private final SchedulerClient scheduler;
 	private final CurrentUser user;
+	private final Limits limits;
 
-	EventIntake(JdbcClient jdbc, RunStore runs, SchedulerClient scheduler, CurrentUser user) {
+	EventIntake(JdbcClient jdbc, RunStore runs, SchedulerClient scheduler, CurrentUser user, Limits limits) {
+		this.limits = limits;
 		this.user = user;
 		this.jdbc = jdbc;
 		this.runs = runs;
@@ -30,14 +34,16 @@ public class EventIntake {
 	}
 
 	/** @return the ID of the new run, or empty if this workflow has already seen the event ID */
-	@Transactional
+	@Transactional(noRollbackFor = LimitReached.class)
 	public Optional<Long> accept(Workflow workflow, String eventId, byte[] body) {
 		return accept(workflow, eventId, body, null);
 	}
 
 	/** @param kind what kind of event, for an app that says so outside the body */
-	@Transactional
+	@Transactional(noRollbackFor = LimitReached.class)
 	public Optional<Long> accept(Workflow workflow, String eventId, byte[] body, String kind) {
+		jdbc.sql("select owner_id from workflow where id = ?").param(workflow.id()).query(Long.class).optional()
+				.or(user::find).ifPresent(limits::requireRoomForRun);
 		return jdbc.sql("""
 				insert into webhook_event (workflow_id, workflow, event_id, body, kind, owner_id)
 				values (?, ?, ?, ?, ?, coalesce((select owner_id from workflow where id = ?), ?))

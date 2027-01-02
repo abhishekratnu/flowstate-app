@@ -63,6 +63,7 @@ export function ConnectionsPage() {
       {failed !== null && <Notice onClose={() => setSearch({}, { replace: true })}>{FAILURES[failed] ?? 'Connecting did not work. Try again.'}</Notice>}
       {error && <Notice onClose={() => setError(null)}>{error}</Notice>}
       {!chosen && <AppsThatSendEvents />}
+      {!chosen && <Secrets />}
       {data && !data.ready && (
         <div className="empty">
           <h2>One setting is missing</h2>
@@ -117,6 +118,70 @@ export function ConnectionsPage() {
           onKey={async (key) => { if (await act(() => api.addKey({ app: chosen.id, ...key }))) setChosen(null) }} />
       )}
     </>
+  )
+}
+
+/** The user's own secrets. Only their names ever come back from the server. */
+function Secrets() {
+  const { data, error, setError, reload } = useLoad(api.secrets, [])
+  const [name, setName] = useState('')
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const act = async (action: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      await reload()
+      return true
+    } catch (e) {
+      setError(describe(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (await act(() => api.saveSecret(name, value))) {
+      setName('')
+      setValue('')
+    }
+  }
+
+  return (
+    <section className="events-app" aria-label="Secrets">
+      <h2>Secrets</h2>
+      <p className="help">
+        A webhook’s signing secret has a name ending in <code>_WEBHOOK_SECRET</code>. Any other secret can be used in a
+        step as <code>{'{{secret.NAME}}'}</code>.
+      </p>
+      {error && <Notice onClose={() => setError(null)}>{error}</Notice>}
+      {data && data.length > 0 && (
+        <ul className="list">
+          {data.map((saved) => (
+            <li key={saved}>
+              <span className="list-main">{saved}</span>
+              <button className="icon" aria-label={`Delete secret ${saved}`} disabled={busy}
+                onClick={() => window.confirm(`Delete the secret “${saved}”? Workflows using it will fail.`)
+                  && void act(() => api.removeSecret(saved))}>
+                <Trash2 size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="row" onSubmit={(e) => void save(e)}>
+        <input className="code" required aria-label="Secret name" placeholder="NAME" value={name} spellCheck={false}
+          pattern="[A-Z][A-Z0-9_]{0,63}" title="Capital letters, digits and _"
+          onChange={(e) => setName(e.target.value.toUpperCase())} />
+        <input type="password" autoComplete="off" required aria-label="Secret value" placeholder="Value" value={value}
+          onChange={(e) => setValue(e.target.value)} />
+        <button disabled={busy}>Save secret</button>
+      </form>
+    </section>
   )
 }
 

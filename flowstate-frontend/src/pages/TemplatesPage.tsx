@@ -100,7 +100,7 @@ function Blanks({ template, catalog, taken }: { template: Template; catalog: Cat
             <option value="">Choose later</option>
             {secrets.map((secret) => <option key={secret}>{secret}</option>)}
           </select>
-          <p className="help">The server variable holding the secret you share with the sender.</p>
+          <p className="help">The secret you share with the sender. Save one under Connections.</p>
         </div>
       )}
       <div className="row">

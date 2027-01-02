@@ -76,9 +76,17 @@ were unfinished when the dump was made carry on after a restore, so a step may h
 The owner, set in `.env`, always signs in. Others can have accounts only if `FLOWSTATE_SIGNUP_OPEN=true`,
 which needs the `FLOWSTATE_SMTP_*` settings and `FLOWSTATE_PUBLIC_URL`.
 
-**Leave it closed.** Each account sees only its own workflows, runs and connections, but the server's
-secrets are still shared: any account can use every `_WEBHOOK_SECRET` and `FLOWSTATE_SECRET_` variable, and
-an `http` step can reach the server's own network. Milestones 18 and 19 in `PLAN.md` close that.
+**Leave it closed** until you have terms and a privacy policy (stage E in `PLAN.md`).
+
+Each account sees only its own workflows, runs, connections and secrets. Anyone but the owner:
+
+- saves their own secrets under **Connections**, and cannot use the server's variables;
+- cannot reach private addresses (this server, its network) with an `http` step;
+- can email only their own sign-in address;
+- has limits on workflows, runs and emails a day, stored data, secrets and workers. Change them with
+  `FLOWSTATE_LIMITS_WORKFLOWS`, `_EVENTSPERDAY`, `_STORAGEBYTES`, `_EMAILSPERDAY`, `_SECRETS`, `_RUNSATONCE`.
+
+The owner can suspend or restore an account on the **Account** page.
 
 Names of workflows and connections need only be unique within an account. Deleting an account removes its
 data. The workflows file and `FLOWSTATE_ALERT_EMAIL` are the owner's alone.
@@ -354,7 +362,7 @@ or a reminder.
 
 | Setting | Meaning |
 |---|---|
-| `secret-env` | The variable ending `_WEBHOOK_SECRET` that the sender signs with |
+| `secret-env` | The secret ending `_WEBHOOK_SECRET` that the sender signs with |
 | `match` | The field to read in the event: `order_id`, `data.order.id`, `items.0.id` |
 | `equals` | The value from this run it must be, such as `{{trigger.body.order_id}}` |
 | `timeout` | `30m`, `2h`, `3d`; up to 30 days |
@@ -403,7 +411,7 @@ edges:
 | `{{trigger.body.email}}` | A field of the event. A body that isn't JSON is one text, `{{trigger.body}}` |
 | `{{trigger.body.items[0].name}}`, `{{trigger.body['odd key']}}` | List items and unusual names |
 | `{{steps.order.customer}}` | The output of an earlier step |
-| `{{secret.NAME}}` | `FLOWSTATE_SECRET_NAME`, in `http` steps only |
+| `{{secret.NAME}}` | Your saved secret `NAME` (for the owner also `FLOWSTATE_SECRET_NAME`), in `http` steps only |
 
 A value that is exactly one expression keeps its type; inside other text it becomes text. Reading a
 field that isn't there fails the step, unless wrapped in `default` or `exists`.

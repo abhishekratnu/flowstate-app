@@ -107,10 +107,44 @@ class AccountController {
 		return "redirect:/login?logout";
 	}
 
+	@PostMapping("/account/suspend")
+	Object suspend(Principal principal, @RequestParam String login) {
+		return suspension(principal, login, true);
+	}
+
+	@PostMapping("/account/restore")
+	Object restore(Principal principal, @RequestParam String login) {
+		return suspension(principal, login, false);
+	}
+
+	private Object suspension(Principal principal, String login, boolean suspended) {
+		if (!accounts.isOwner(principal.getName())) {
+			return page(HttpStatus.FORBIDDEN, "Not allowed", "<p><a href=\"/\">Back to Flowstate</a></p>");
+		}
+		accounts.suspend(login, suspended);
+		return "redirect:/account";
+	}
+
+	private String otherAccounts(HttpServletRequest request) {
+		var body = new StringBuilder("<h2>Other accounts</h2>");
+		var others = accounts.others();
+		if (others.isEmpty()) {
+			body.append("<p>None yet.</p>");
+		}
+		for (var other : others) {
+			var login = HtmlUtils.htmlEscape(other.login());
+			body.append("<p>").append(login).append(other.suspended() ? " (suspended)" : "").append("</p>")
+					.append(form(request, other.suspended() ? "/account/restore" : "/account/suspend",
+							other.suspended() ? "Restore" : "Suspend",
+							"<input type=\"hidden\" name=\"login\" value=\"" + login + "\">"));
+		}
+		return body.toString();
+	}
+
 	private String accountBody(HttpServletRequest request, String login) {
 		var body = "<p>Signed in as " + HtmlUtils.htmlEscape(login) + "</p>";
 		if (accounts.isOwner(login)) {
-			body += "<p>This is the owner's account. Its password is set on the server.</p>";
+			body += "<p>This is the owner's account. Its password is set on the server.</p>" + otherAccounts(request);
 		}
 		else {
 			body += "<h2>Delete this account</h2>" + form(request, "/account/delete", "Delete my account",

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.env.Environment;
+import com.example.flowstate.secret.UserSecrets;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -48,8 +48,8 @@ public class Validator {
 	private final UnaryOperator<String> environment;
 
 	@Autowired
-	Validator(List<Connector> connectors, List<Step> steps, Environment environment) {
-		this(connectors, steps, environment::getProperty);
+	Validator(List<Connector> connectors, List<Step> steps, UserSecrets secrets) {
+		this(connectors, steps, secrets::variable);
 	}
 
 	Validator(List<Connector> connectors, List<Step> steps, UnaryOperator<String> environment) {
@@ -209,7 +209,7 @@ public class Validator {
 		}
 		var secret = secretEnv == null ? null : environment.apply(secretEnv);
 		if (!StringUtils.hasText(secret)) {
-			problems.add(new Problem(node, "environment variable " + secretEnv + " (secret-env) is not set", false));
+			problems.add(new Problem(node, "the secret " + secretEnv + " (secret-env) is not set", false));
 		}
 		else if (connector != null) {
 			try {
@@ -272,7 +272,8 @@ public class Validator {
 					throw new IllegalArgumentException("a secret cannot be used in a " + step.type() + " step");
 				}
 				if (name == null || !StringUtils.hasText(environment.apply(SECRET_PREFIX + name))) {
-					throw new IllegalArgumentException("environment variable " + SECRET_PREFIX + name + " is not set");
+					throw new IllegalArgumentException("no secret called " + name + " is saved (" + SECRET_PREFIX + name
+							+ " for the owner)");
 				}
 			}
 			default -> throw new IllegalArgumentException(

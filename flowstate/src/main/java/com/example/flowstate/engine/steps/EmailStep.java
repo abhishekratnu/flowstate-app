@@ -19,6 +19,7 @@ import com.example.flowstate.engine.StepInfo.Field;
 import com.example.flowstate.engine.StepInfo.Kind;
 import com.example.flowstate.engine.StepResult;
 import com.example.flowstate.expression.Template;
+import com.example.flowstate.limits.Limits;
 
 /** Sends a plain-text email through the configured SMTP server. */
 @Component
@@ -26,14 +27,21 @@ public class EmailStep implements Step {
 
 	private final JavaMailSender sender;
 	private final String from;
+	/** Null where there is only the owner. */
+	private final Limits limits;
 
 	@Autowired
 	EmailStep(ObjectProvider<JavaMailSender> sender, @Value("${spring.mail.host:}") String host,
-			@Value("${flowstate.mail.from:}") String from) {
-		this(host.isBlank() ? null : sender.getIfAvailable(), from);
+			@Value("${flowstate.mail.from:}") String from, Limits limits) {
+		this(host.isBlank() ? null : sender.getIfAvailable(), from, limits);
 	}
 
 	EmailStep(JavaMailSender sender, String from) {
+		this(sender, from, null);
+	}
+
+	private EmailStep(JavaMailSender sender, String from, Limits limits) {
+		this.limits = limits;
 		this.sender = sender;
 		this.from = from;
 	}
@@ -77,7 +85,13 @@ public class EmailStep implements Step {
 		helper.setTo(recipients);
 		helper.setSubject(subject);
 		helper.setText(body);
+		if (limits != null) {
+			limits.requireMayEmail(java.util.Arrays.stream(recipients).map(InternetAddress::getAddress).toList());
+		}
 		sender.send(message);
+		if (limits != null) {
+			limits.emailSent();
+		}
 		return StepResult.of(Map.of("to", to, "subject", subject));
 	}
 

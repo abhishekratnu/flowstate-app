@@ -36,7 +36,7 @@ public class Waits {
 	private static final Pattern NUMBER = Pattern.compile("\\d{1,4}");
 
 	/** Where events for a wait are verified. */
-	public record Hook(String connector, String secretEnv) {
+	public record Hook(String connector, String secretEnv, long owner) {
 	}
 
 	/** The exit a finished wait takes, and what the step gives. */
@@ -139,10 +139,10 @@ public class Waits {
 	public void receive(String address, String eventId, byte[] body) {
 		lock(address);
 		var event = jdbc.sql("""
-				insert into wait_event (address, event_id, body) values (?, ?, ?)
+				insert into wait_event (address, event_id, body, owner_id) values (?, ?, ?, ?)
 				on conflict (address, event_id) do nothing
 				returning id""")
-				.params(address, eventId, body)
+				.params(address, eventId, body, user.find().orElse(null))
 				.query(Long.class)
 				.optional();
 		if (event.isEmpty()) {
@@ -184,9 +184,13 @@ public class Waits {
 	/** The hook of an address some workflow has, or some run still waits on. */
 	public Optional<Hook> hook(String address) {
 		return jdbc.sql("""
-				select connector, secret_env from run_wait where address = ? and outcome is null
+				select waiting.connector, waiting.secret_env, event.owner_id from run_wait waiting
+				join run on run.id = waiting.run_id
+				join webhook_event event on event.id = run.event_id
+				where waiting.address = ? and waiting.outcome is null
 				union all
-				select coalesce(version.definition ->> 'connector', 'generic'), node -> 'config' ->> 'secret-env'
+				select coalesce(version.definition ->> 'connector', 'generic'), node -> 'config' ->> 'secret-env',
+					workflow.owner_id
 				from workflow
 				join workflow_version version
 					on version.workflow_id = workflow.id and version.version = workflow.version
@@ -194,7 +198,7 @@ public class Waits {
 				where node ->> 'type' = 'wait' and node -> 'config' ->> 'address' = ?
 				limit 1""")
 				.params(address, address)
-				.query((found, n) -> new Hook(found.getString(1), found.getString(2)))
+				.query((found, n) -> new Hook(found.getString(1), found.getString(2), found.getLong(3)))
 				.optional();
 	}
 

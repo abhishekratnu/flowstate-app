@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import com.example.flowstate.engine.RunParked;
 import com.example.flowstate.engine.RunStore;
+import com.example.flowstate.limits.LimitReached;
 import com.example.flowstate.workflow.Workflow;
 import com.example.flowstate.workflow.WorkflowStore;
 
@@ -59,7 +60,12 @@ class FailureWorkflow {
 					return error;
 				})
 				.toList());
-		intake.accept(target, "failure." + run.id() + "." + UUID.randomUUID(), json.writeValueAsBytes(body))
-				.ifPresent(runs::markFailureHandler);
+		try {
+			intake.accept(target, "failure." + run.id() + "." + UUID.randomUUID(), json.writeValueAsBytes(body))
+					.ifPresent(runs::markFailureHandler);
+		}
+		catch (LimitReached e) {
+			LOG.warn("run {}: its failure workflow was not started: {}", run.id(), e.getMessage());
+		}
 	}
 }

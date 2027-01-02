@@ -161,8 +161,8 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
             </select>
             <p className="help">
               {secrets.length > 0
-                ? 'The server variable holding the secret you share with the sender. Its value is never shown here.'
-                : 'The server has none yet. Add a variable whose name ends in _WEBHOOK_SECRET to .env, as the README describes, and restart.'}
+                ? 'The secret you share with the sender. Its value is never shown here.'
+                : 'You have none yet. Under Connections, save a secret whose name ends in _WEBHOOK_SECRET.'}
             </p>
           </div>
         </>

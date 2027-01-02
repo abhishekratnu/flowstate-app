@@ -1,5 +1,6 @@
 package com.example.flowstate.engine;
 
+import com.example.flowstate.secret.UserSecrets;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.HashMap;
@@ -9,11 +10,9 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import com.example.flowstate.workflow.Graph;
-import com.example.flowstate.workflow.Validator;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -28,9 +27,9 @@ public class StepRunner {
 	private final Map<String, Object> secrets;
 	private final JsonMapper json;
 
-	StepRunner(List<Step> steps, Environment environment, JsonMapper json) {
+	StepRunner(List<Step> steps, UserSecrets secrets, JsonMapper json) {
 		this.steps = steps.stream().collect(Collectors.toMap(Step::type, Function.identity()));
-		this.secrets = secretsIn(environment);
+		this.secrets = secretsIn(secrets);
 		this.json = json;
 	}
 
@@ -95,8 +94,8 @@ public class StepRunner {
 		return text.length() > MAX_ERROR_LENGTH ? text.substring(0, MAX_ERROR_LENGTH) : text;
 	}
 
-	/** Looks up {@code secret.NAME} only in variables set aside for it. */
-	private static Map<String, Object> secretsIn(Environment environment) {
+	/** Looks up {@code secret.NAME} for whoever the step is run for. */
+	private static Map<String, Object> secretsIn(UserSecrets secrets) {
 		return new AbstractMap<>() {
 			@Override
 			public boolean containsKey(Object name) {
@@ -105,7 +104,7 @@ public class StepRunner {
 
 			@Override
 			public Object get(Object name) {
-				return environment.getProperty(Validator.SECRET_PREFIX + name);
+				return secrets.forExpression(String.valueOf(name)).orElse(null);
 			}
 
 			@Override

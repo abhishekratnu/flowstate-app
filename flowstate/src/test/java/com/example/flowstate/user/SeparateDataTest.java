@@ -56,6 +56,16 @@ class SeparateDataTest {
 		jdbc.sql("delete from webhook_event").update();
 		jdbc.sql("delete from connection").update();
 		jdbc.sql("insert into app_user (login, password_hash) values (?, 'x'), (?, 'x')").params(ANN, BOB).update();
+		// a server variable is the owner's alone, so each saves a signing secret
+		for (var who : List.of(ANN, BOB)) {
+			try {
+				as(who, put("/api/secrets/SHARED_WEBHOOK_SECRET").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"value\":\"whsec_dGVzdC1vbmx5LXdlYmhvb2stc2VjcmV0LTMyLWJ5dGVz\"}"));
+			}
+			catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		}
 	}
 
 	@Test

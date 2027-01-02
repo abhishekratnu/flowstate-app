@@ -102,6 +102,11 @@ export const api = {
     json<{ url: string }>('POST', '/api/connections/authorize', what),
   removeConnection: async (id: number) => void (await send('DELETE', `/api/connections/${id}`)),
 
+  secrets: () => json<string[]>('GET', '/api/secrets'),
+  saveSecret: async (name: string, value: string) =>
+    void (await send('PUT', `/api/secrets/${encodeURIComponent(name)}`, JSON.stringify({ value }))),
+  removeSecret: async (name: string) => void (await send('DELETE', `/api/secrets/${encodeURIComponent(name)}`)),
+
   installations: () => json<{ apps: InstallableApp[] }>('GET', '/api/installations'),
   /** Gives the address of the app's page to send the browser to. */
   install: (app: string) => json<{ url: string }>('POST', '/api/installations', { app }),

@@ -56,6 +56,25 @@ class AccountStore {
 		jdbc.sql("delete from account_token where email = ?").param(login).update();
 	}
 
+	/** Anyone but the owner. */
+	record Listed(String login, boolean suspended) {
+	}
+
+	java.util.List<Listed> others() {
+		return jdbc.sql("select login, suspended from app_user where not owner order by login")
+				.query((row, n) -> new Listed(row.getString(1), row.getBoolean(2)))
+				.list();
+	}
+
+	boolean suspended(String login) {
+		return jdbc.sql("select suspended from app_user where login = ?").param(login).query(Boolean.class)
+				.optional().orElse(false);
+	}
+
+	void suspend(String login, boolean suspended) {
+		jdbc.sql("update app_user set suspended = ? where login = ? and not owner").params(suspended, login).update();
+	}
+
 	void delete(String login) {
 		jdbc.sql("delete from app_user where login = ? and not owner").param(login).update();
 		jdbc.sql("delete from account_token where email = ?").param(login).update();

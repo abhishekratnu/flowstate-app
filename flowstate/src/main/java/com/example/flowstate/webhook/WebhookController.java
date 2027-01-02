@@ -12,7 +12,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +21,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.flowstate.connector.Connector;
+import com.example.flowstate.limits.LimitReached;
+import com.example.flowstate.limits.Limits;
+import com.example.flowstate.secret.UserSecrets;
+import com.example.flowstate.user.CurrentUser;
 import com.example.flowstate.waiting.Waits;
 import com.example.flowstate.workflow.Workflow;
 import com.example.flowstate.workflow.WorkflowStore;
@@ -38,19 +41,24 @@ class WebhookController {
 	private final EventIntake intake;
 	private final Samples samples;
 	private final Map<String, Connector> connectors;
-	private final Environment environment;
+	private final UserSecrets secrets;
+	private final CurrentUser user;
+	private final Limits limits;
 	private final Waits waits;
 	private final String publicUrl;
 
 	WebhookController(WorkflowStore workflows, EventIntake intake, Samples samples, List<Connector> connectors,
-			Environment environment, Waits waits, @Value("${flowstate.public-url}") String publicUrl) {
+			UserSecrets secrets, CurrentUser user, Limits limits, Waits waits,
+			@Value("${flowstate.public-url}") String publicUrl) {
+		this.secrets = secrets;
+		this.user = user;
+		this.limits = limits;
 		this.publicUrl = publicUrl.replaceAll("/+$", "");
 		this.waits = waits;
 		this.workflows = workflows;
 		this.intake = intake;
 		this.samples = samples;
 		this.connectors = connectors.stream().collect(Collectors.toMap(Connector::id, Function.identity()));
-		this.environment = environment;
 	}
 
 	// Takes the request itself so nothing reads or converts the body before it is verified.
@@ -58,9 +66,13 @@ class WebhookController {
 	ResponseEntity<?> receive(@PathVariable String hookId, HttpServletRequest request) throws IOException {
 		var workflow = workflows.findByHookId(hookId).filter(found -> found.trigger().isWebhook()).orElse(null);
 		if (workflow != null) {
+			var owner = workflows.ownerOf(workflow.id()).orElse(null);
+			if (owner == null || limits.suspended(owner)) {
+				return status(HttpStatus.NOT_FOUND);
+			}
 			// an app can check the address of a workflow that is off, but its events are not taken
 			var open = workflow.enabled() || samples.isListening(workflow.id());
-			return accept(request, workflow.connector(), workflow.secretEnv(), "workflow '" + workflow.name() + "'",
+			return accept(request, owner, workflow.connector(), workflow.secretEnv(), "workflow '" + workflow.name() + "'",
 					open, (eventId, body) -> {
 						if (workflow.enabled()) {
 							intake.accept(workflow, eventId, body);
@@ -70,9 +82,13 @@ class WebhookController {
 					});
 		}
 		var wait = waits.hook(hookId).orElse(null);
-		if (wait != null) {
-			return accept(request, wait.connector(), wait.secretEnv(), "a wait step", true,
-					(eventId, body) -> waits.receive(hookId, eventId, body));
+		if (wait != null && !limits.suspended(wait.owner())) {
+			return accept(request, wait.owner(), wait.connector(), wait.secretEnv(), "a wait step", true,
+					(eventId, body) -> user.<Void, RuntimeException>as(wait.owner(), () -> {
+						limits.requireRoomForRun(wait.owner());
+						waits.receive(hookId, eventId, body);
+						return null;
+					}));
 		}
 		return status(HttpStatus.NOT_FOUND);
 	}
@@ -94,8 +110,8 @@ class WebhookController {
 	 *
 	 * @param open whether events are taken; if not, the address says nothing of itself except to a handshake
 	 */
-	private ResponseEntity<?> accept(HttpServletRequest request, String connectorId, String secretEnv,
-			String owner, boolean open, BiConsumer<String, byte[]> store) throws IOException {
+	private ResponseEntity<?> accept(HttpServletRequest request, long ownerId, String connectorId, String secretEnv,
+			String what, boolean open, BiConsumer<String, byte[]> store) throws IOException {
 		if (request.getContentLengthLong() > MAX_BODY_BYTES) {
 			return status(open ? HttpStatus.CONTENT_TOO_LARGE : HttpStatus.NOT_FOUND);
 		}
@@ -105,13 +121,13 @@ class WebhookController {
 			return status(open ? HttpStatus.CONTENT_TOO_LARGE : HttpStatus.NOT_FOUND);
 		}
 		var connector = connectors.get(connectorId);
-		var secret = environment.getProperty(secretEnv);
-		if (connector == null || secret == null || secret.isBlank()) {
+		var secret = user.as(ownerId, () -> secrets.signing(secretEnv)).orElse(null);
+		if (connector == null || secret == null) {
 			if (!open) {
 				return status(HttpStatus.NOT_FOUND);
 			}
 			// the sender should try again once the server is put right
-			LOG.error("{}: its connector or the variable {} is missing", owner, secretEnv);
+			LOG.error("{}: its connector or the secret {} is missing", what, secretEnv);
 			return status(HttpStatus.SERVICE_UNAVAILABLE);
 		}
 		var eventId = connector.webhookVerifier()
@@ -126,7 +142,13 @@ class WebhookController {
 		if (!open) {
 			return status(HttpStatus.NOT_FOUND);
 		}
-		store.accept(eventId, body);
+		try {
+			store.accept(eventId, body);
+		}
+		catch (LimitReached e) {
+			LOG.warn("{}: {}", what, e.getMessage());
+			return status(HttpStatus.TOO_MANY_REQUESTS);
+		}
 		return status(HttpStatus.ACCEPTED);
 	}
 

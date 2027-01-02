@@ -41,7 +41,8 @@ public class OwnerConfig {
 			var login = AccountService.normalize(name);
 			var hash = accounts.getObject().passwordHash(login)
 					.orElseThrow(() -> new UsernameNotFoundException("no such account"));
-			return User.withUsername(login).password(hash).roles("USER").build();
+			return User.withUsername(login).password(hash).roles("USER")
+					.disabled(accounts.getObject().suspended(login)).build();
 		};
 	}
 }

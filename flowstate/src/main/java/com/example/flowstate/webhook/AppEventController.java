@@ -8,6 +8,8 @@ import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.flowstate.connector.AppEvents;
 import com.example.flowstate.connector.Connector;
 import com.example.flowstate.installation.InstallationStore;
+import com.example.flowstate.limits.LimitReached;
 import com.example.flowstate.workflow.WorkflowStore;
 
 /**
@@ -26,6 +29,8 @@ import com.example.flowstate.workflow.WorkflowStore;
  */
 @RestController
 class AppEventController {
+
+	private static final Logger LOG = LoggerFactory.getLogger(AppEventController.class);
 
 	private final Map<String, Connector> connectors;
 	private final InstallationStore installations;
@@ -83,7 +88,14 @@ class AppEventController {
 					continue;
 				}
 				if (workflow.enabled()) {
-					intake.accept(workflow, delivery.eventId(), body, delivery.kind());
+					try {
+						intake.accept(workflow, delivery.eventId(), body, delivery.kind());
+					}
+					catch (LimitReached e) {
+						// the others still get it
+						LOG.warn("workflow '{}': {}", workflow.name(), e.getMessage());
+						continue;
+					}
 				}
 				samples.capture(workflow.id(), body, delivery.kind());
 			}

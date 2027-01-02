@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 
 /** Encrypts what must not be readable in the database, with AES-256-GCM and a key from the environment. */
 @Component
-class Vault {
+public class Vault {
 
 	/** Changed, moved, or locked with another key. */
 	static class Unreadable extends IllegalArgumentException {
@@ -65,7 +65,7 @@ class Vault {
 	}
 
 	/** @param purpose where this belongs: it can only be opened with the same */
-	byte[] lock(String text, String purpose) {
+	public byte[] lock(String text, String purpose) {
 		requireReady();
 		var nonce = new byte[NONCE_BYTES];
 		random.nextBytes(nonce);
@@ -78,7 +78,7 @@ class Vault {
 		}
 	}
 
-	String open(byte[] locked, String purpose) {
+	public String open(byte[] locked, String purpose) {
 		requireReady();
 		if (locked.length <= 1 + NONCE_BYTES || locked[0] != VERSION) {
 			throw new Unreadable();

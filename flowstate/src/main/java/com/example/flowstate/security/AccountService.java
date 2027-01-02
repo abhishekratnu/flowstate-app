@@ -73,7 +73,6 @@ class AccountService implements SmartInitializingSingleton {
 			throw new IllegalStateException(
 					"FLOWSTATE_SIGNUP_OPEN needs FLOWSTATE_SMTP_HOST and FLOWSTATE_MAIL_FROM to be set");
 		}
-		LOG.warn("sign-up is open, but every account can still use the server's secrets and reach its network");
 	}
 
 	boolean signupOpen() {
@@ -140,6 +139,19 @@ class AccountService implements SmartInitializingSingleton {
 		store.delete(login);
 		signOutEverywhere(login);
 		return true;
+	}
+
+	List<AccountStore.Listed> others() {
+		return store.others();
+	}
+
+	/** A suspended account cannot sign in, take events or run anything. Nothing of it is deleted. */
+	@Transactional
+	void suspend(String login, boolean suspended) {
+		store.suspend(login, suspended);
+		if (suspended) {
+			signOutEverywhere(login);
+		}
 	}
 
 	private void signOutEverywhere(String login) {

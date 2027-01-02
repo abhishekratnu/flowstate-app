@@ -14,6 +14,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.flowstate.limits.Limits;
+
 /**
  * Changes to workflows. One that is switched on is only saved if the validator finds no problem; one
  * that is off may be saved unfinished.
@@ -60,9 +62,11 @@ public class WorkflowService {
 	private final WorkflowStore store;
 	private final Validator validator;
 	private final Schedules schedules;
+	private final Limits limits;
 	private final SecureRandom random = new SecureRandom();
 
-	WorkflowService(WorkflowStore store, Validator validator, Schedules schedules) {
+	WorkflowService(WorkflowStore store, Validator validator, Schedules schedules, Limits limits) {
+		this.limits = limits;
 		this.schedules = schedules;
 		this.store = store;
 		this.validator = validator;
@@ -240,6 +244,7 @@ public class WorkflowService {
 	}
 
 	private Workflow insert(WorkflowStore.Definition definition, String hookId, boolean enabled) {
+		limits.requireRoomForWorkflow();
 		try {
 			return scheduled(get(store.insert(hookId, enabled, definition)));
 		}

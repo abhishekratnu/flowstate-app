@@ -5,7 +5,8 @@ A workflow is one trigger (webhook, schedule, polling or manual) plus a graph of
 merging and loops over lists. Workflows are built in a visual editor and stored, versioned, in Postgres,
 with YAML import and export.
 It runs on one server. Today there is one user (the owner). Agreed on 2026-12-31: anyone will be able to
-create an account (milestones 16 to 21 in `PLAN.md`). Sign-up stays closed until 16 to 19 are done.
+create an account (milestones 16 to 21 in `PLAN.md`). 16 to 19 are done; sign-up stays closed until there
+are terms and a privacy policy (stage E).
 
 ## Stack
 
@@ -32,7 +33,7 @@ create an account (milestones 16 to 21 in `PLAN.md`). Sign-up stays closed until
 ### Security
 
 - Spring Security lets `/hooks/**` through without login or CSRF.
-- Everything that changes settings needs the owner's login.
+- Everything that changes settings needs a login, and reaches only that account's own data.
 - The API may name environment variables, never return their values.
 
 ### OAuth2
@@ -70,8 +71,8 @@ One per session, tests first. Large ones may take more than one. Details are in 
 15. More apps (incoming webhooks for GitHub, Stripe, HubSpot, Instagram done)
 16. Accounts (done)
 17. Separate data (done)
-18. Secrets per user
-19. Safe for strangers
+18. Secrets per user (done)
+19. Safe for strangers (done)
 20. Connect with one click (GitHub App done)
 21. Running it
 

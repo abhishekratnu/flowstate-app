@@ -163,7 +163,7 @@ export function StepPanel({ step, loop, taken, earlier, catalog, problems, sampl
               <button key={name} type="button" className="chip" onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insert(`{{secret.${name}}}`)}>secret.{name}</button>
             ))}</div>
-          : <p className="muted">Secrets: none. Set a variable named <code>FLOWSTATE_SECRET_…</code> on the server to add one.</p>)}
+          : <p className="muted">Secrets: none. Save one under Connections.</p>)}
         <details>
           <summary>Functions</summary>
           <dl className="functions">

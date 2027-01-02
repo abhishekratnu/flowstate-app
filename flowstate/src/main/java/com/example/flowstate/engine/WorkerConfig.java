@@ -10,6 +10,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.flowstate.connection.ConnectionStore;
+import com.example.flowstate.limits.FairShare;
+import com.example.flowstate.limits.Limits;
 import com.example.flowstate.waiting.Waits;
 import com.github.kagkarlsson.scheduler.task.FailureHandler;
 import com.github.kagkarlsson.scheduler.task.Task;
@@ -20,7 +22,7 @@ class WorkerConfig {
 
 	@Bean
 	Task<Void> runWorkflowTask(Engine engine, RunStore runs, ConnectionStore connections, Waits waits, TransactionTemplate transaction,
-			ApplicationEventPublisher events, CurrentUser user) {
+			ApplicationEventPublisher events, CurrentUser user, Limits limits, FairShare share) {
 		return Tasks.custom(RunJob.TASK)
 				// only reached if the engine itself fails, such as when the database is unreachable
 				.onFailure(new FailureHandler.OnFailureRetryLater<>(Duration.ofMinutes(1)))
@@ -33,8 +35,23 @@ class WorkerConfig {
 					if (owner == null) {
 						return (complete, operations) -> operations.remove();
 					}
+					if (limits.suspended(owner)) {
+						// kept, in case the account is restored
+						return (complete, operations) -> operations.reschedule(complete,
+								Instant.now().plus(Duration.ofHours(1)));
+					}
+					if (!share.start(owner)) {
+						// to the back of the queue, so that others get their turn
+						return (complete, operations) -> operations.reschedule(complete, Instant.now().plusSeconds(5));
+					}
 					// connections are looked up by name, so the whole run is carried out as its owner
-					var outcome = user.as(owner, () -> engine.execute(eventId));
+					Engine.Outcome outcome;
+					try {
+						outcome = user.as(owner, () -> engine.execute(eventId));
+					}
+					finally {
+						share.finish(owner);
+					}
 					// together, so that a replay or a reconnect never finds the job and the run at odds
 					// what follows a parked run happens after the commit, so the transaction is inside too
 					return (complete, operations) -> user.<Void, RuntimeException>as(owner, () -> {

@@ -29,6 +29,8 @@ const authorize = vi.spyOn(api, 'authorize')
 const addKey = vi.spyOn(api, 'addKey')
 const replaceKey = vi.spyOn(api, 'replaceKey')
 const remove = vi.spyOn(api, 'removeConnection')
+const secrets = vi.spyOn(api, 'secrets')
+const saveSecret = vi.spyOn(api, 'saveSecret')
 
 function open(data: Connections, at = '/connections') {
   load.mockResolvedValue(data)
@@ -41,6 +43,8 @@ beforeEach(() => {
   addKey.mockResolvedValue(crm)
   replaceKey.mockResolvedValue(crm)
   remove.mockResolvedValue(undefined)
+  secrets.mockResolvedValue([])
+  saveSecret.mockResolvedValue(undefined)
 })
 
 test('an app is connected by signing in there', async () => {
@@ -124,3 +128,15 @@ test.each([['?connected', /Connected/], ['?failed=denied', /did not allow/], ['?
     open(overview(), `/connections${query}`)
     expect(await screen.findByText(words)).toBeInTheDocument()
   })
+
+test('a secret is saved under a name, and only the name is shown afterwards', async () => {
+  secrets.mockResolvedValueOnce([]).mockResolvedValue(['MY_WEBHOOK_SECRET'])
+  open(overview())
+  await userEvent.type(await screen.findByLabelText('Secret name'), 'my_webhook_secret')
+  await userEvent.type(screen.getByLabelText('Secret value'), 'whsec_abc')
+  await userEvent.click(screen.getByRole('button', { name: 'Save secret' }))
+
+  expect(saveSecret).toHaveBeenCalledWith('MY_WEBHOOK_SECRET', 'whsec_abc')
+  expect(await screen.findByText('MY_WEBHOOK_SECRET')).toBeInTheDocument()
+  expect(screen.getByLabelText('Secret value')).toHaveValue('')
+})

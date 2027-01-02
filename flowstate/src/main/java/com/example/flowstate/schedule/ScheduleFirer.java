@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.flowstate.webhook.EventIntake;
+import com.example.flowstate.limits.LimitReached;
 import com.example.flowstate.workflow.Schedules;
 import com.example.flowstate.workflow.WorkflowStore;
 
@@ -79,7 +80,13 @@ public class ScheduleFirer {
 			return;
 		}
 		var trigger = workflow.trigger();
-		intake.accept(workflow, "schedule." + due, json.writeValueAsBytes(trigger.event(due)));
+		try {
+			intake.accept(workflow, "schedule." + due, json.writeValueAsBytes(trigger.event(due)));
+		}
+		catch (LimitReached e) {
+			// this time is missed, and the next one still comes
+			LOG.warn("scheduled workflow {}: {}", id, e.getMessage());
+		}
 		trigger.next(now).ifPresentOrElse(next -> schedules.moveTo(id, next), () -> schedules.remove(id));
 	}
 }

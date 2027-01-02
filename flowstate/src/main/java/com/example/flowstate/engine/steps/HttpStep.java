@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.function.BooleanSupplier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +40,7 @@ import com.example.flowstate.engine.StepInfo.Field;
 import com.example.flowstate.engine.StepInfo.Kind;
 import com.example.flowstate.engine.StepResult;
 import com.example.flowstate.expression.Template;
+import com.example.flowstate.limits.Limits;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -64,8 +67,24 @@ public class HttpStep implements Step {
 	private final int maxResponseBytes;
 	private final Accounts accounts;
 
-	public HttpStep(JsonMapper json, @Value("${flowstate.http.timeout}") Duration timeout,
-			@Value("${flowstate.http.max-response-bytes}") int maxResponseBytes, Accounts accounts) {
+	private final GuardedClient guarded;
+	private final BooleanSupplier mayReachPrivate;
+
+	@Autowired
+	HttpStep(JsonMapper json, @Value("${flowstate.http.timeout}") Duration timeout,
+			@Value("${flowstate.http.max-response-bytes}") int maxResponseBytes, Accounts accounts, Limits limits) {
+		this(json, timeout, maxResponseBytes, accounts, limits::mayReachPrivateNetwork);
+	}
+
+	/** Reaches any address: for tests, and wherever there is only the owner. */
+	public HttpStep(JsonMapper json, Duration timeout, int maxResponseBytes, Accounts accounts) {
+		this(json, timeout, maxResponseBytes, accounts, () -> true);
+	}
+
+	private HttpStep(JsonMapper json, Duration timeout, int maxResponseBytes, Accounts accounts,
+			BooleanSupplier mayReachPrivate) {
+		this.guarded = new GuardedClient(timeout, maxResponseBytes);
+		this.mayReachPrivate = mayReachPrivate;
 		this.accounts = accounts;
 		this.json = json;
 		this.timeout = timeout;
@@ -272,14 +291,16 @@ public class HttpStep implements Step {
 		if (body != null && !(body instanceof String) && !hasContentType) {
 			request.header("Content-Type", "application/json");
 		}
-		request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
-				: HttpRequest.BodyPublishers.ofString(body instanceof String text ? text : json.writeValueAsString(body)));
+		var written = body == null ? null : body instanceof String text ? text : json.writeValueAsString(body);
+		var bytes = written == null ? null : written.getBytes(StandardCharsets.UTF_8);
+		request.method(method, bytes == null ? HttpRequest.BodyPublishers.noBody()
+				: HttpRequest.BodyPublishers.ofByteArray(bytes));
 
-		HttpResponse<byte[]> response;
+		Answer response;
 		if (config.get("connection") == null) {
 			var built = request.build();
 			sent[0] = true;
-			response = exchange(built);
+			response = exchange(built, bytes);
 		}
 		else {
 			checkConnection(config, uri);
@@ -287,22 +308,22 @@ public class HttpStep implements Step {
 			var access = accounts.access(name);
 			var signed = signedIn(request, access, secrets);
 			sent[0] = true;
-			response = exchange(signed);
+			response = exchange(signed, bytes);
 			// refused before its time: a request that was not let in did nothing, so it can be sent again
-			var other = response.statusCode() == 401 ? accounts.renewed(name, access) : Optional.<Access>empty();
+			var other = response.status() == 401 ? accounts.renewed(name, access) : Optional.<Access>empty();
 			if (other.isPresent()) {
-				response = exchange(signedIn(request, other.get(), secrets));
+				response = exchange(signedIn(request, other.get(), secrets), bytes);
 			}
 		}
 		var text = new String(response.body(), StandardCharsets.UTF_8);
-		var status = response.statusCode();
+		var status = response.status();
 		if (status < 200 || status >= 300) {
 			var message = "HTTP %d from %s: %s".formatted(status, uri.getHost(), text);
 			// a refusal of the request itself; after a timeout or a server error it may have acted
 			throw status >= 400 && status < 500 && status != 408 ? new NotDone(message) : new IOException(message);
 		}
 		Object answer = text;
-		if (response.headers().firstValue("Content-Type").orElse("").contains("json") && !text.isBlank()) {
+		if (response.contentType().contains("json") && !text.isBlank()) {
 			try {
 				answer = json.readValue(text, Object.class);
 			}
@@ -318,11 +339,28 @@ public class HttpStep implements Step {
 		return request.copy().setHeader(access.header(), access.value()).build();
 	}
 
-	private HttpResponse<byte[]> exchange(HttpRequest request) throws Exception {
+	record Answer(int status, byte[] body, String contentType) {
+	}
+
+	private Answer exchange(HttpRequest request, byte[] body) throws Exception {
+		if (!mayReachPrivate.getAsBoolean()) {
+			try {
+				return guarded.send(request, body);
+			}
+			catch (GuardedClient.Refused | ConnectException
+					| org.apache.hc.client5.http.ConnectTimeoutException e) {
+				throw new NotDone(e.getMessage());
+			}
+			catch (IOException e) {
+				throw new IOException("request failed: " + e.getMessage());
+			}
+		}
 		var sending = client.sendAsync(request, info -> new Capped(maxResponseBytes));
 		try {
 			// the request's own timeout ends at the headers; this one covers the body too
-			return sending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+			var response = sending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+			return new Answer(response.statusCode(), response.body(),
+					response.headers().firstValue("Content-Type").orElse(""));
 		}
 		catch (TimeoutException e) {
 			sending.cancel(true);
