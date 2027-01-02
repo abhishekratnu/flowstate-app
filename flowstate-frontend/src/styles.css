@@ -125,6 +125,12 @@ th { color: var(--muted); font-weight: 550; font-size: 13px; }
 .panel > .field + .field { margin-top: 0; }
 .field label, .field .label { font-weight: 600; font-size: 14px; }
 .field label .muted { font-weight: 400; }
+.events { border: 0; padding: 0; margin-inline: 0; }
+.field label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.field label.check input { width: auto; margin: 0; }
+.events-app { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-bottom: 32px; }
+.events-app h2 { margin-bottom: 0; }
+.events-app .list { align-self: stretch; }
 .joined { display: flex; gap: 4px; }
 .value-input { position: relative; }
 .value-input textarea { min-height: 36px; }

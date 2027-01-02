@@ -80,7 +80,7 @@ class Engine {
 		}
 		runs.setStatus(run.id(), "running");
 		var body = runs.triggerBody(eventId);
-		var walk = new Walk(run, body, steps.parse(body), runs.progress(run.id()));
+		var walk = new Walk(run, body, steps.parse(body), runs.triggerKind(eventId), runs.progress(run.id()));
 		var inLoops = new HashSet<String>();
 		for (var node : run.graph().nodes()) {
 			if (node.type().equals("loop")) {
@@ -116,6 +116,7 @@ class Engine {
 		private final RunStore.Run run;
 		private final byte[] body;
 		private final Object event;
+		private final String kind;
 		private final Map<RunStore.StepKey, RunStore.Progress> progress;
 		// one more attempt than there are delays between them
 		private final int maxAttempts = retryDelays.size() + 1;
@@ -129,7 +130,9 @@ class Engine {
 		/** Connections that steps are waiting for. */
 		private final Set<String> heldBy = new HashSet<>();
 
-		Walk(RunStore.Run run, byte[] body, Object event, Map<RunStore.StepKey, RunStore.Progress> progress) {
+		Walk(RunStore.Run run, byte[] body, Object event, String kind,
+				Map<RunStore.StepKey, RunStore.Progress> progress) {
+			this.kind = kind;
 			this.run = run;
 			this.body = body;
 			this.event = event;
@@ -258,7 +261,7 @@ class Engine {
 				return giveUp(node, item, outputs, "stopped before finishing, too many times");
 			}
 			try {
-				var result = steps.run(node, run.workflow(), run.id(), body, event, outputs, loop, inputs);
+				var result = steps.run(node, run.workflow(), run.id(), body, event, kind, outputs, loop, inputs);
 				if (result.await() != null) {
 					var deadline = waits.register(run.id(), node.id(), result.await());
 					var waiting = new LinkedHashMap<Object, Object>((Map<?, ?>) result.output());

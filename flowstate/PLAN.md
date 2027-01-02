@@ -2,6 +2,48 @@
 
 A small, single-user take on Zapier and n8n. Scope and order accepted; rules are in `CLAUDE.md`.
 
+## The road from here (2027-01-02)
+
+**Where this ends:** anyone can sign up at our own address, press **Connect** on an app, pick events,
+switch a workflow on and have real events run it.
+
+Work the stages in order. Each has what **you** do (accounts, money, forms) and what **Claude** does (code).
+A stage is done only when it works with the real app: a real issue, a real message, a real test payment.
+Automated tests still use stand-ins, but they no longer count as done.
+
+**For now** an ngrok address stands in for stage A, so stage B comes next. It works only while the app and
+ngrok run on this computer. Do stage A before stage E, and update the address in every registered app then.
+
+Secrets go straight into `.env` on the server. Never paste one into a chat.
+
+| Stage | You do | Claude does | Done when |
+|---|---|---|---|
+| **A. Go online** | Buy a domain. Rent one small Linux server | Commit the GitHub work, deploy with sign-up closed, set up backups | You sign in at `https://your-domain` |
+| **B. GitHub** | Register the GitHub App (README), paste its four values, install it | Fix what real GitHub shows up | Opening a real issue makes a run |
+| **C. Email** | Sign up with an email sending service and verify your domain with it | Configure and test sign-up and password mails | A real verification mail arrives |
+| **D. Safe to share** (18, 19) | Decide the limits per user | Each user's own secrets; block `http` steps from private addresses; limits; suspend an account | The tests for 18 and 19 pass on the server |
+| **E. Open sign-up** | Approve a privacy policy and terms. Ask a friend to try it | Draft those pages, open sign-up, monitoring (21) | Your friend signs up and runs a workflow on their own GitHub |
+| **F. Slack** | Create a Slack app, turn on public distribution | One event address for all workspaces, event picker, connect button | A real message in a real workspace makes a run |
+| **G. Stripe** | Create a Stripe account, use test mode | User pastes a restricted API key; Flowstate creates the webhook itself | A test payment makes a run |
+| **H. HubSpot** | Create a developer account and app | Connect button, event picker | A new test contact makes a run |
+| **I. Instagram** | Meta developer account, business verification, app review | Connect button, event picker | A real comment on your account makes a run |
+| **J. More like Zapier** (14, 15) | Choose which actions and apps matter most | Ready-made actions (create issue, send mail, add contact), polling, more templates | A GitHub issue posts to Slack, built by clicking only |
+
+Stages B and F to I each need the same three things from you: register on that app, give it our address
+(`https://your-domain/...`, Claude gives the exact one), and put its ID and secrets in `.env`.
+Your users then only press **Connect**. Stripe is the exception: each user pastes a key.
+
+### What can hold this up (checked 2027-01-02, check again at each stage)
+
+- **Slack:** public distribution is enough to try it with others, but Slack says apps distributed
+  commercially belong in its Marketplace, which reviews them. Unlisted apps also have tight limits on
+  reading channel history.
+- **HubSpot:** an app not listed in the Marketplace can only be installed by a small number of accounts
+  (reports say 25 or fewer).
+- **Instagram:** using other people's accounts needs Meta's business verification and app review. This can
+  be refused, and may need a registered business. Start it early.
+- **Stripe:** check that a restricted key with webhook write access is enough before building.
+
 ## Finished means
 
 - Build, test and switch on workflows in the browser by connecting steps on a canvas.
@@ -184,7 +226,7 @@ Sign-up stays closed until milestones 16 to 19 are all done.
 | 17 | Separate data (done) | An owner on every workflow, run, event, sample, connection, OAuth state, undo and imported name. Names unique per user. Every query filtered by user, with a test that one user gets 404 for another's |
 | 18 | Secrets per user | Webhook signing secrets and `{{secret.NAME}}` move from `.env` to the database, encrypted. No user can name or list a server variable |
 | 19 | Safe for strangers | `http` steps and connections refuse private, loopback, link-local and metadata addresses, checked on the address actually connected to. Limits per user on workflows, events, runs, stored data and email; fair sharing of workers; no sending to arbitrary addresses from the server's mail account; a way to suspend an account |
-| 20 | Connect with one click | A GitHub App first, then Slack (one event address, routed by workspace), Stripe, HubSpot, Instagram. One app per milestone session. Flowstate registers each webhook itself where the app allows |
+| 20 | Connect with one click (GitHub done, ahead of 18 and 19) | A GitHub App first, then Slack (one event address, routed by workspace), Stripe, HubSpot, Instagram. One app per milestone session. Flowstate registers each webhook itself where the app allows |
 | 21 | Running it | A server and domain in place of the tunnel, a privacy policy and terms, off-server backups, monitoring |
 
 ### What is unsafe today

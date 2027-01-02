@@ -2,7 +2,7 @@ import { Check, Copy, Radio } from 'lucide-react'
 import { useState } from 'react'
 import { parseBody } from '../lib/expressions'
 import { time } from '../lib/format'
-import { browserZone, exampleEvent, timeZones, TRIGGERS } from '../lib/triggers'
+import { browserZone, exampleEvent, receivesEvents, timeZones, TRIGGERS } from '../lib/triggers'
 import type { Catalog, Problem, Sample, Summary, Trigger, TriggerType } from '../lib/types'
 import { TriggerIcon } from './Canvas'
 import { DataTree } from './DataTree'
@@ -21,7 +21,7 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
   others?: Summary[]
   onChange: (change: { connector?: string; secretEnv?: string | null; onFailure?: number | null; trigger?: Trigger }) => void
   onListen: (on: boolean) => void
-  onSaveSample: (body: string) => Promise<void>
+  onSaveSample: (body: string, event?: string) => Promise<void>
 }) {
   const [copied, setCopied] = useState(false)
   const [typed, setTyped] = useState<string | null>(null)
@@ -29,12 +29,22 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
   const connectors = Object.keys(catalog.webhookSecrets)
   const secrets = catalog.webhookSecrets[connector ?? ''] ?? []
   const listening = sample.listeningUntil !== null
+  const apps = catalog.appTriggers ?? []
+  const app = apps.find((a) => a.app === connector) ?? apps[0]
+  const [typedEvent, setTypedEvent] = useState('')
+  const eventOfTyped = trigger.type === 'app' ? (typedEvent || sample.event || trigger.events?.[0] || app?.events[0]?.id) : undefined
 
   const choose = (type: TriggerType) => onChange({
     trigger: type === 'schedule'
       ? { type, cron: trigger.cron ?? '0 9 * * *', timeZone: trigger.timeZone ?? browserZone() }
       : { type },
+    ...(type === 'app' ? { connector: app?.app, secretEnv: null } : {}),
   })
+
+  const toggle = (event: string, on: boolean) => {
+    const events = on ? [...(trigger.events ?? []), event] : (trigger.events ?? []).filter((e) => e !== event)
+    onChange({ trigger: { type: 'app', events } })
+  }
 
   const copy = async () => {
     await navigator.clipboard.writeText(address)
@@ -59,7 +69,8 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
       <div className="field">
         <label htmlFor="starts">Starts</label>
         <select id="starts" value={trigger.type} onChange={(e) => choose(e.target.value as TriggerType)}>
-          {Object.entries(TRIGGERS).map(([type, { label }]) => <option key={type} value={type}>{label}</option>)}
+          {Object.entries(TRIGGERS).filter(([type]) => type !== 'app' || apps.length > 0 || trigger.type === 'app')
+            .map(([type, { label }]) => <option key={type} value={type}>{label}</option>)}
         </select>
       </div>
 
@@ -81,6 +92,41 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
             <datalist id="zones">{timeZones().map((zone) => <option key={zone} value={zone} />)}</datalist>
             <p className="help">It runs only while the workflow is on. Times missed while the server was down give one run.</p>
           </div>
+        </>
+      )}
+
+      {trigger.type === 'app' && app && (
+        <>
+          <div className="field">
+            <label htmlFor="app">App</label>
+            <select id="app" value={app.app} onChange={(e) => onChange({ connector: e.target.value, trigger: { type: 'app' } })}>
+              {apps.map((a) => <option key={a.app} value={a.app}>{a.label}</option>)}
+            </select>
+            <p className="help">
+              {app.accounts.length > 0
+                ? `Events from ${app.accounts.join(', ')}.`
+                : <>Nothing is connected yet. Connect {app.label} under <a href="/connections" target="_blank" rel="noreferrer">Connections</a>.</>}
+            </p>
+          </div>
+          <fieldset className="field events">
+            <legend className="label">Events</legend>
+            <label className="check">
+              <input type="checkbox" checked={!trigger.events?.length}
+                onChange={(e) => onChange({ trigger: { type: 'app', events: e.target.checked ? null : [app.events[0]!.id] } })} />
+              All events
+            </label>
+            {!!trigger.events?.length && app.events.map((event) => (
+              <label className="check" key={event.id}>
+                <input type="checkbox" checked={trigger.events!.includes(event.id)}
+                  onChange={(e) => toggle(event.id, e.target.checked)} />
+                {event.label}
+              </label>
+            ))}
+            <p className="help">
+              It runs only for events that happen while the workflow is on. Steps read which one as{' '}
+              <code>{'{{trigger.event}}'}</code>.
+            </p>
+          </fieldset>
         </>
       )}
 
@@ -134,7 +180,7 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
         </p>
       </div>
 
-      {trigger.type !== 'webhook' ? (
+      {!receivesEvents(trigger.type) ? (
         <section>
           <h3>What steps receive</h3>
           <p className="help">Each run gets the time it started. Run now runs every step for real.</p>
@@ -154,7 +200,7 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
           )}
           {sample.body !== null && typed === null && (
             <>
-              <p className="muted">From {time(sample.receivedAt)}</p>
+              <p className="muted">{sample.event && <><code>{sample.event}</code> </>}From {time(sample.receivedAt)}</p>
               <DataTree name="event" value={parseBody(sample.body)} path={['trigger', 'body']} open />
             </>
           )}
@@ -164,13 +210,18 @@ export function TriggerPanel({ trigger = { type: 'webhook' }, hookPath, connecto
             </button>
           ) : (
             <>
+              {trigger.type === 'app' && app && (
+                <select aria-label="Kind of event" value={eventOfTyped} onChange={(e) => setTypedEvent(e.target.value)}>
+                  {app.events.map((event) => <option key={event.id} value={event.id}>{event.label}</option>)}
+                </select>
+              )}
               <textarea className="code" aria-label="Sample event" rows={8} value={typed} spellCheck={false}
                 onChange={(e) => setTyped(e.target.value)} />
               {typeof parseBody(typed) === 'string' && typed !== '' && (
                 <p className="help">This is not JSON, so steps will see it as one piece of text.</p>
               )}
               <div className="row">
-                <button onClick={() => void onSaveSample(typed).then(() => setTyped(null), () => undefined)}>Use this sample</button>
+                <button onClick={() => void (eventOfTyped ? onSaveSample(typed, eventOfTyped) : onSaveSample(typed)).then(() => setTyped(null), () => undefined)}>Use this sample</button>
                 <button className="quiet" onClick={() => setTyped(null)}>Cancel</button>
               </div>
             </>

@@ -103,6 +103,9 @@ public class WorkflowService {
 		var workflow = locked(id);
 		if (enabled) {
 			checked(WorkflowDraft.of(workflow));
+			if (workflow.trigger().isApp() && !store.hasInstallation(workflow.connector())) {
+				throw invalid(workflow.name(), "connect your " + workflow.connector() + " account first, under Connections");
+			}
 		}
 		store.setEnabled(id, enabled);
 		return scheduled(get(id));

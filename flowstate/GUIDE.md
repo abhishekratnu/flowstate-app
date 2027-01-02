@@ -3,7 +3,7 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 13, 16 and 17 are built,** plus incoming webhooks for GitHub, Stripe, HubSpot and
+Current state: **milestones 1 to 13, 16 and 17 are built, and the GitHub part of 20,** plus incoming webhooks for GitHub, Stripe, HubSpot and
 Instagram. 352 server tests passed on 2026-12-31. No app's events have been tried against the real service.
 
 ---
@@ -916,6 +916,32 @@ looking up a hook address, which is how a sender names a workflow.
 
 Still shared: the server's secrets, and its network. That is milestones 18 and 19.
 
+### Milestone 20, first part: the GitHub App
+
+**The logic.** A repository webhook is set up by hand, for one repository, with a secret the whole server
+shares. A **GitHub App** is registered once by whoever runs the server. Each user then presses
+**Connect GitHub**, installs the app on their account, and every event from the repositories they chose
+arrives without anything else to set up. A workflow started by an **App event** takes all of them or the
+kinds ticked. Only events that happen while it is on start a run.
+
+**The technology.** GitHub sends everything from every installation to one address, `/hooks/app/github`,
+signed with the app's one secret. Each event says which **installation** it is from, and a header,
+`X-GitHub-Event`, says what kind it is. So the only question is whose installation it is, and the browser
+cannot be believed about that: the number GitHub puts in the address after installing could be typed by
+anyone. Instead the user **signs in** with GitHub (OAuth2 with PKCE and single-use state), and the server
+asks GitHub which installations they can reach. Of those it keeps their own account's, and organisations'
+only if they are an **admin** there, since an organisation's events show more than an ordinary member may
+see. The sign-in token is then thrown away.
+
+**The code.** The core names no app: `AppEvents` (in `connector`) is what an app of this kind provides, and
+`GithubApp` is GitHub's. `installation/` stores who has what (`app_installation`, migration 14).
+`AppEventController` checks the signature on the raw body, then saves and queues a run for each matching
+workflow of each owner, all in one transaction. `webhook_event` and `workflow_sample` gained a `kind`
+column, which steps read as `{{trigger.event}}`.
+
+**Limits.** Someone who stops being an organisation's admin keeps receiving its events until they connect
+again or disconnect. Registering webhooks for other apps is still to come.
+
 ## 16. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
@@ -1003,3 +1029,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2026-12-31 | Incoming webhooks for GitHub, Stripe, HubSpot and Instagram, with a template each; timestamp rule relaxed for GitHub and Instagram |
 | 2026-12-31 | Plan: open sign-up agreed, milestones 16 to 21. Milestone 16: accounts, emailed password links, sign-up off by default |
 | 2026-12-31 | Milestone 17: every workflow, run and connection belongs to an account |
+| 2027-01-02 | Milestone 20, first part: GitHub App, **Connect GitHub**, and an App event trigger |

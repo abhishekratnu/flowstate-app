@@ -46,12 +46,18 @@ public class StepRunner {
 	/** @param loop the item and index being worked on, or null outside a loop */
 	public StepResult run(Graph.Node node, String workflow, long runId, byte[] body, Object event,
 			Map<String, Object> outputs, Map<String, Object> loop, Map<String, Object> inputs) throws Exception {
+		return run(node, workflow, runId, body, event, null, outputs, loop, inputs);
+	}
+
+	/** @param kind what kind of event it was, read as {@code trigger.event}, or null */
+	public StepResult run(Graph.Node node, String workflow, long runId, byte[] body, Object event, String kind,
+			Map<String, Object> outputs, Map<String, Object> loop, Map<String, Object> inputs) throws Exception {
 		var step = steps.get(node.type());
 		if (step == null) {
 			throw new IllegalStateException("unknown step type " + node.type());
 		}
 		var data = new HashMap<String, Object>();
-		data.put("trigger", Map.of("body", event));
+		data.put("trigger", kind == null ? Map.of("body", event) : Map.of("body", event, "event", kind));
 		data.put("steps", outputs);
 		if (loop != null) {
 			data.put("loop", loop);

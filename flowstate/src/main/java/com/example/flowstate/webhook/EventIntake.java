@@ -32,13 +32,19 @@ public class EventIntake {
 	/** @return the ID of the new run, or empty if this workflow has already seen the event ID */
 	@Transactional
 	public Optional<Long> accept(Workflow workflow, String eventId, byte[] body) {
+		return accept(workflow, eventId, body, null);
+	}
+
+	/** @param kind what kind of event, for an app that says so outside the body */
+	@Transactional
+	public Optional<Long> accept(Workflow workflow, String eventId, byte[] body, String kind) {
 		return jdbc.sql("""
-				insert into webhook_event (workflow_id, workflow, event_id, body, owner_id)
-				values (?, ?, ?, ?, coalesce((select owner_id from workflow where id = ?), ?))
+				insert into webhook_event (workflow_id, workflow, event_id, body, kind, owner_id)
+				values (?, ?, ?, ?, ?, coalesce((select owner_id from workflow where id = ?), ?))
 				on conflict (workflow_id, event_id) do nothing
 				returning id""")
 				// the workflow's owner; failing that, whoever this is being done for
-				.params(workflow.id(), workflow.name(), eventId, body, workflow.id(), user.find().orElse(null))
+				.params(workflow.id(), workflow.name(), eventId, body, kind, workflow.id(), user.find().orElse(null))
 				.query(Long.class)
 				.optional()
 				.flatMap(id -> {

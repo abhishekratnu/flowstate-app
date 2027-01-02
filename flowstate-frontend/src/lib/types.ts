@@ -21,9 +21,11 @@ export interface Trigger {
   type: TriggerType
   cron?: string | null
   timeZone?: string | null
+  /** for an app: the kinds of event that start it; absent for all of them */
+  events?: string[] | null
 }
 
-export type TriggerType = 'webhook' | 'schedule' | 'manual'
+export type TriggerType = 'webhook' | 'schedule' | 'manual' | 'app'
 
 /** The part of a workflow that is edited and saved. */
 export interface Draft {
@@ -88,12 +90,36 @@ export interface Catalog {
   secrets: string[]
   /** names of the connections a step can use */
   connections?: string[]
+  appTriggers?: AppTrigger[]
+}
+
+/** An app whose events can start a workflow. */
+export interface AppTrigger {
+  app: string
+  label: string
+  events: { id: string; label: string }[]
+  /** the accounts connected */
+  accounts: string[]
+}
+
+/** An app that is installed on the user's account there. */
+export interface InstallableApp {
+  id: string
+  label: string
+  /** variables the server still needs */
+  missing: string[]
+  /** the addresses to register with the app */
+  callback: string
+  eventsUrl: string
+  installations: { id: number; account: string; suspended: boolean; createdAt: string }[]
 }
 
 export interface Sample {
   body: string | null
   receivedAt: string | null
   listeningUntil: string | null
+  /** what kind of event, for an app that says */
+  event?: string | null
 }
 
 export interface TestResult {

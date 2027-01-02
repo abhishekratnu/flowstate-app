@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -16,23 +17,45 @@ import org.springframework.scheduling.support.CronExpression;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
- * What starts a workflow: an event sent to its hook, a schedule, or only the owner.
+ * What starts a workflow: an event sent to its hook, an event from an installed app, a schedule, or only
+ * the owner.
  *
  * @param cron for a schedule: minute, hour, day of month, month and day of week
+ * @param events for an app: the kinds of event that start it; none for all of them
  * @param timeZone the zone {@code cron} is read in, such as {@code Europe/London}
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record Trigger(String type, String cron, String timeZone) {
+public record Trigger(String type, String cron, String timeZone, List<String> events) {
 
 	private static final String WEBHOOK_TYPE = "webhook";
 	private static final String SCHEDULE_TYPE = "schedule";
 	private static final String MANUAL_TYPE = "manual";
+
+	private static final String APP_TYPE = "app";
 
 	public static final Trigger WEBHOOK = new Trigger(WEBHOOK_TYPE, null, null);
 	public static final Trigger MANUAL = new Trigger(MANUAL_TYPE, null, null);
 
 	public Trigger {
 		type = type == null ? WEBHOOK_TYPE : type;
+		events = events == null || events.isEmpty() ? null : List.copyOf(events);
+	}
+
+	public Trigger(String type, String cron, String timeZone) {
+		this(type, cron, timeZone, null);
+	}
+
+	public boolean isApp() {
+		return type.equals(APP_TYPE);
+	}
+
+	/** Whether someone else's event starts it, so that there is one to take a sample of. */
+	public boolean receivesEvents() {
+		return isWebhook() || isApp();
+	}
+
+	public boolean wants(String event) {
+		return events == null || events.contains(event);
 	}
 
 	public static Trigger schedule(String cron, String timeZone) {
@@ -40,7 +63,7 @@ public record Trigger(String type, String cron, String timeZone) {
 	}
 
 	boolean isKnown() {
-		return type.equals(WEBHOOK_TYPE) || type.equals(SCHEDULE_TYPE) || type.equals(MANUAL_TYPE);
+		return type.equals(WEBHOOK_TYPE) || type.equals(SCHEDULE_TYPE) || type.equals(MANUAL_TYPE) || type.equals(APP_TYPE);
 	}
 
 	public boolean isWebhook() {

@@ -22,10 +22,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.flowstate.connection.Connections;
+import com.example.flowstate.connector.AppEvents;
+import com.example.flowstate.installation.InstallationStore;
 import com.example.flowstate.connector.Connector;
 import com.example.flowstate.engine.Step;
 import com.example.flowstate.engine.StepInfo;
@@ -48,6 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
 class EditorController {
 
 	private final Waits waits;
+	private final InstallationStore installations;
 
 	record StepType(String type, boolean allowsSecrets, StepInfo info) {
 	}
@@ -58,11 +62,15 @@ class EditorController {
 	 * @param connections their names
 	 */
 	record Catalog(List<StepType> steps, Map<String, List<String>> webhookSecrets, List<String> secrets,
-			List<String> connections) {
+			List<String> connections, List<AppTrigger> appTriggers) {
+	}
+
+	/** An app whose events can start a workflow. @param accounts the ones this user has connected */
+	record AppTrigger(String app, String label, List<AppEvents.EventType> events, List<String> accounts) {
 	}
 
 	/** @param body null if there is no sample yet */
-	record SampleView(String body, Instant receivedAt, Instant listeningUntil) {
+	record SampleView(String body, Instant receivedAt, Instant listeningUntil, String event) {
 	}
 
 	/**
@@ -71,7 +79,7 @@ class EditorController {
 	 * @param outputs by node ID, the results of earlier tests
 	 */
 	record TestStep(String name, String connector, String secretEnv, List<Graph.Node> nodes, List<Graph.Edge> edges,
-			String node, String body, Map<String, Object> outputs, String waitSample) {
+			String node, String body, Map<String, Object> outputs, String waitSample, String event) {
 	}
 
 	/** @param error null if the step succeeded */
@@ -96,7 +104,8 @@ class EditorController {
 
 	EditorController(List<Step> steps, List<Connector> connectors, ConfigurableEnvironment environment,
 			WorkflowService workflows, Validator validator, Samples samples, StepRunner runner, EventIntake intake,
-			Connections accounts, JsonMapper json, Clock clock, Waits waits) {
+			Connections accounts, JsonMapper json, Clock clock, Waits waits, InstallationStore installations) {
+		this.installations = installations;
 		this.waits = waits;
 		this.accounts = accounts;
 		this.json = json;
@@ -138,7 +147,18 @@ class EditorController {
 				.map(step -> new StepType(step.type(), step.allowsSecrets(), step.info()))
 				.toList();
 		return new Catalog(types, webhookSecrets, secrets,
-				accounts.all().stream().map(Connections.View::name).toList());
+				accounts.all().stream().map(Connections.View::name).toList(), appTriggers());
+	}
+
+	private List<AppTrigger> appTriggers() {
+		var connected = installations.all();
+		return connectors.stream()
+				.filter(connector -> connector.appEvents().isPresent())
+				.map(connector -> new AppTrigger(connector.id(), connector.label(),
+						connector.appEvents().get().events(),
+						connected.stream().filter(found -> found.app().equals(connector.id()))
+								.map(InstallationStore.Row::account).toList()))
+				.toList();
 	}
 
 	private boolean canSign(Connector connector, String variable) {
@@ -162,14 +182,15 @@ class EditorController {
 		return samples.find(id)
 				.map(found -> new SampleView(
 						found.body() == null ? null : new String(found.body(), StandardCharsets.UTF_8),
-						found.receivedAt(), found.listeningUntil()))
-				.orElse(new SampleView(null, null, null));
+						found.receivedAt(), found.listeningUntil(), found.event()))
+				.orElse(new SampleView(null, null, null, null));
 	}
 
 	@PutMapping(path = "/workflows/{id}/sample", consumes = "text/plain")
-	SampleView saveSample(@PathVariable long id, @RequestBody(required = false) byte[] body) {
+	SampleView saveSample(@PathVariable long id, @RequestParam(required = false) String event,
+			@RequestBody(required = false) byte[] body) {
 		workflows.get(id);
-		samples.save(id, checked(body == null ? new byte[0] : body));
+		samples.save(id, checked(body == null ? new byte[0] : body), event);
 		return sample(id);
 	}
 
@@ -210,8 +231,8 @@ class EditorController {
 				.forEach(edge -> inputs.put(edge.from(), outputs.get(edge.from())));
 		var loop = firstItem(node.id(), draft, outputs);
 		try {
-			var result = runner.run(node, String.valueOf(test.name()), 0, body, runner.parse(body), outputs, loop,
-					inputs);
+			var result = runner.run(node, String.valueOf(test.name()), 0, body, runner.parse(body), test.event(),
+					outputs, loop, inputs);
 			if (result.await() != null) {
 				return tried(result.await(), test.waitSample());
 			}
@@ -267,9 +288,12 @@ class EditorController {
 	Map<String, Long> testRun(@PathVariable long id) {
 		var workflow = workflows.getRunnable(id);
 		// only a webhook has events to take a sample of: the others say when they ran
-		var body = workflow.trigger().isWebhook() ? samples.find(id).map(Samples.Sample::body).orElse(new byte[0])
-				: fired(workflow);
-		return start(workflow, "test-run.", body);
+		if (!workflow.trigger().receivesEvents()) {
+			return start(workflow, "test-run.", fired(workflow), null);
+		}
+		var sample = samples.find(id);
+		return start(workflow, "test-run.", sample.map(Samples.Sample::body).orElse(new byte[0]),
+				sample.map(Samples.Sample::event).orElse(null));
 	}
 
 	/** For a workflow that is not waiting on anyone else: start it, switched on or not. */
@@ -277,18 +301,18 @@ class EditorController {
 	@ResponseStatus(HttpStatus.CREATED)
 	Map<String, Long> runNow(@PathVariable long id) {
 		var workflow = workflows.getRunnable(id);
-		if (workflow.trigger().isWebhook()) {
+		if (workflow.trigger().receivesEvents()) {
 			throw new IllegalArgumentException("a webhook workflow is started by its events; use a test run");
 		}
-		return start(workflow, "manual.", fired(workflow));
+		return start(workflow, "manual.", fired(workflow), null);
 	}
 
 	private byte[] fired(Workflow workflow) {
 		return json.writeValueAsBytes(workflow.trigger().event(clock.instant()));
 	}
 
-	private Map<String, Long> start(Workflow workflow, String prefix, byte[] body) {
-		var runId = intake.accept(workflow, prefix + UUID.randomUUID(), body).orElseThrow();
+	private Map<String, Long> start(Workflow workflow, String prefix, byte[] body, String event) {
+		var runId = intake.accept(workflow, prefix + UUID.randomUUID(), body, event).orElseThrow();
 		return Map.of("runId", runId);
 	}
 

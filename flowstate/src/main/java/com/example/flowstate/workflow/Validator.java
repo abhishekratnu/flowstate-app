@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -18,6 +19,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import com.example.flowstate.connector.AppEvents;
 import com.example.flowstate.connector.Connector;
 import com.example.flowstate.engine.Step;
 import com.example.flowstate.expression.Template;
@@ -175,10 +177,28 @@ public class Validator {
 				problems.add(new Problem(null, e.getMessage(), false));
 			}
 		}
+		if (trigger.isApp()) {
+			checkApp(draft, problems);
+		}
 		if (!trigger.isWebhook()) {
 			return;
 		}
 		checkSigning(draft.connector(), draft.secretEnv(), null, problems);
+	}
+
+	private void checkApp(WorkflowDraft draft, List<Problem> problems) {
+		var app = Optional.ofNullable(draft.connector()).map(connectors::get).flatMap(Connector::appEvents)
+				.orElse(null);
+		if (app == null) {
+			problems.add(new Problem(null, "there is no app " + draft.connector() + " to get events from", false));
+			return;
+		}
+		var known = app.events().stream().map(AppEvents.EventType::id).collect(Collectors.toSet());
+		var asked = draft.trigger().events();
+		if (asked != null) {
+			asked.stream().filter(event -> !known.contains(event))
+					.forEach(event -> problems.add(new Problem(null, "unknown event " + event, false)));
+		}
 	}
 
 	/** Events are only accepted if they can be verified. */

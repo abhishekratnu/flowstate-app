@@ -45,12 +45,13 @@ public final class WorkflowFile {
 						: new Graph.Node(id, step.type(), step.with(), step.position()));
 			}
 			return new WorkflowDraft(name, connector, secretEnv, nodes, edges == null ? line : edges, null,
-					trigger == null ? null : new Trigger(trigger.type(), trigger.cron(), trigger.timeZone()));
+					trigger == null ? null : new Trigger(trigger.type(), trigger.cron(), trigger.timeZone(), trigger.events()));
 		}
 	}
 
 	/** Left out for a webhook. */
-	public record TriggerEntry(String type, String cron, @JsonProperty("time-zone") String timeZone) {
+	public record TriggerEntry(String type, String cron, @JsonProperty("time-zone") String timeZone,
+			List<String> events) {
 	}
 
 	private record Root(List<Entry> workflows) {
@@ -120,6 +121,9 @@ public final class WorkflowFile {
 			tree.put("secret-env", workflow.secretEnv());
 		}
 		else {
+			if (trigger.isApp()) {
+				tree.put("connector", workflow.connector());
+			}
 			var written = new LinkedHashMap<String, Object>();
 			written.put("type", trigger.type());
 			if (trigger.cron() != null) {
@@ -127,6 +131,9 @@ public final class WorkflowFile {
 			}
 			if (trigger.timeZone() != null) {
 				written.put("time-zone", trigger.timeZone());
+			}
+			if (trigger.events() != null) {
+				written.put("events", trigger.events());
 			}
 			tree.put("trigger", written);
 		}

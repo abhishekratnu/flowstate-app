@@ -72,7 +72,7 @@ One per session, tests first. Large ones may take more than one. Details are in 
 17. Separate data (done)
 18. Secrets per user
 19. Safe for strangers
-20. Connect with one click
+20. Connect with one click (GitHub App done)
 21. Running it
 
 ## Out of scope for now

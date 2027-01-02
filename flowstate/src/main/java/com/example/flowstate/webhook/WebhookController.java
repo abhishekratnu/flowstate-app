@@ -66,7 +66,7 @@ class WebhookController {
 							intake.accept(workflow, eventId, body);
 						}
 						// for a workflow that is off, this is all that happens to the event
-						samples.capture(workflow.id(), body);
+						samples.capture(workflow.id(), body, null);
 					});
 		}
 		var wait = waits.hook(hookId).orElse(null);

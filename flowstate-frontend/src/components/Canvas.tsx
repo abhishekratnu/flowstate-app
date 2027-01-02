@@ -4,8 +4,7 @@ import {
 } from '@xyflow/react'
 import {
   CalendarClock, Clock, Filter, GitBranch, GitMerge, Hourglass, Globe, Mail, MousePointerClick, Play, Puzzle, Repeat, ScrollText,
-  Split, TextCursorInput, TriangleAlert, Webhook, type LucideIcon,
-} from 'lucide-react'
+  Split, TextCursorInput, TriangleAlert, Webhook, type LucideIcon, Plug } from 'lucide-react'
 import { createContext, Fragment, memo, useContext, useEffect } from 'react'
 import { toText } from '../lib/expressions'
 import { exitsOf, roots, ROW } from '../lib/graph'
@@ -98,7 +97,7 @@ const StepNode = memo(function StepNode({ id, data, selected }: NodeProps<StepFl
   )
 })
 
-const TRIGGER_ICONS: Record<TriggerType, LucideIcon> = { webhook: Webhook, schedule: CalendarClock, manual: MousePointerClick }
+const TRIGGER_ICONS: Record<TriggerType, LucideIcon> = { webhook: Webhook, schedule: CalendarClock, manual: MousePointerClick , app: Plug}
 
 export function TriggerIcon({ type }: { type?: TriggerType }) {
   const Icon = type ? TRIGGER_ICONS[type] : Play

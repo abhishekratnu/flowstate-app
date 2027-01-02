@@ -4,11 +4,15 @@ export const TRIGGERS: Record<TriggerType, { label: string; summary: string }> =
   webhook: { label: 'Webhook', summary: 'Starts when an event arrives' },
   schedule: { label: 'Schedule', summary: 'Starts at set times' },
   manual: { label: 'Manual', summary: 'Starts when you press Run now' },
+  app: { label: 'App event', summary: 'Starts on app events' },
 }
 
 export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 export const timeZones = () => ['UTC', ...Intl.supportedValuesOf('timeZone')]
+
+/** Whether someone else's event starts it, so that there is a sample of one to take. */
+export const receivesEvents = (type: TriggerType) => type === 'webhook' || type === 'app'
 
 /** What steps will see as the event when nobody sends one: shaped like the server's. */
 export function exampleEvent(trigger: Trigger, now = new Date()): string {

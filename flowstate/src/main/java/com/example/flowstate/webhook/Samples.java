@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
 public class Samples {
 
 	/** @param listeningUntil null unless waiting for an event right now */
-	public record Sample(byte[] body, Instant receivedAt, Instant listeningUntil) {
+	public record Sample(byte[] body, Instant receivedAt, Instant listeningUntil, String event) {
 	}
 
 	/** Long enough to go and trigger something in the other app. */
@@ -38,23 +38,23 @@ public class Samples {
 		jdbc.sql("update workflow_sample set listening_until = null where workflow_id = ?").param(workflowId).update();
 	}
 
-	public void save(long workflowId, byte[] body) {
+	public void save(long workflowId, byte[] body, String event) {
 		jdbc.sql("""
-				insert into workflow_sample (workflow_id, body, received_at) values (?, ?, now())
+				insert into workflow_sample (workflow_id, body, kind, received_at) values (?, ?, ?, now())
 				on conflict (workflow_id) do update
-					set body = excluded.body, received_at = excluded.received_at, listening_until = null""")
-				.params(workflowId, body)
+					set body = excluded.body, kind = excluded.kind, received_at = excluded.received_at, listening_until = null""")
+				.params(workflowId, body, event)
 				.update();
 	}
 
 	public Optional<Sample> find(long workflowId) {
 		return jdbc.sql("""
-				select body, received_at, case when listening_until > now() then listening_until end as listening_until
+				select body, kind, received_at, case when listening_until > now() then listening_until end as listening_until
 				from workflow_sample where workflow_id = ?""")
 				.param(workflowId)
 				.query((row, n) -> new Sample(row.getBytes("body"),
 						instant(row.getObject("received_at", OffsetDateTime.class)),
-						instant(row.getObject("listening_until", OffsetDateTime.class))))
+						instant(row.getObject("listening_until", OffsetDateTime.class)), row.getString("kind")))
 				.optional();
 	}
 
@@ -63,11 +63,11 @@ public class Samples {
 	}
 
 	/** Keeps the event if the editor is waiting for one. */
-	boolean capture(long workflowId, byte[] body) {
+	boolean capture(long workflowId, byte[] body, String event) {
 		return jdbc.sql("""
-				update workflow_sample set body = ?, received_at = now(), listening_until = null
+				update workflow_sample set body = ?, kind = ?, received_at = now(), listening_until = null
 				where workflow_id = ? and listening_until > now()""")
-				.params(body, workflowId)
+				.params(body, event, workflowId)
 				.update() == 1;
 	}
 

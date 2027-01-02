@@ -95,6 +95,12 @@ public class RunStore {
 				.list();
 	}
 
+	/** What kind of event started the run, or null. */
+	String triggerKind(long eventId) {
+		return jdbc.sql("select kind from webhook_event where id = ?").param(eventId)
+				.query((row, n) -> Optional.ofNullable(row.getString("kind"))).single().orElse(null);
+	}
+
 	/** The body of the event that started the run. */
 	public byte[] triggerBody(long eventId) {
 		return jdbc.sql("select body from webhook_event where id = ?").param(eventId).query(byte[].class).single();

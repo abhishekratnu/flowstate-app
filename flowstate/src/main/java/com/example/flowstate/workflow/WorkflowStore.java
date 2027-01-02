@@ -130,6 +130,19 @@ public class WorkflowStore {
 				.update();
 	}
 
+	boolean hasInstallation(String app) {
+		return jdbc.sql("select exists (select 1 from app_installation where app = ? and owner_id = ?)")
+				.params(app, user.id()).query(Boolean.class).single();
+	}
+
+	/** One owner's workflows that an app's events start, on or off. */
+	public List<Workflow> startedByApp(String app, long ownerId) {
+		return jdbc.sql(SELECT + " where w.owner_id = ? and v.definition ->> 'connector' = ? order by w.id")
+				.params(ownerId, app).query(this::workflow).list().stream()
+				.filter(workflow -> workflow.trigger().isApp())
+				.toList();
+	}
+
 	/** Whether another workflow is reached at this address, by its trigger or by a wait. */
 	boolean addressUsedElsewhere(String address, long workflowId) {
 		return jdbc.sql("""

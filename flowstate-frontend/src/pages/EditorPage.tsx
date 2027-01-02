@@ -8,7 +8,7 @@ import { StepPanel } from '../components/StepPanel'
 import { TriggerPanel } from '../components/TriggerPanel'
 import { api, ApiError } from '../lib/api'
 import { time } from '../lib/format'
-import { exampleEvent } from '../lib/triggers'
+import { exampleEvent, receivesEvents } from '../lib/triggers'
 import {
   ancestors, canConnect, edgeFrom, exitsOf, followExits, freeSpot, heal, layout, loopOf, newId, renameStep, ROW,
 } from '../lib/graph'
@@ -72,9 +72,9 @@ export function Editor({ initial, catalog, initialSample, others }: {
 
   const steps = useMemo(() => toSteps(nodes), [nodes])
   const draft = useMemo<Draft>(() => ({ name, ...trigger, nodes: steps, edges }), [name, trigger, steps, edges])
-  const webhook = trigger.trigger.type === 'webhook'
-  // without a webhook there is nothing to capture: the event only says when it ran
-  const body = useMemo(() => (webhook ? sample.body : exampleEvent(trigger.trigger)), [webhook, sample.body, trigger.trigger])
+  const receives = receivesEvents(trigger.trigger.type)
+  // when nobody sends an event there is nothing to capture: the event only says when it ran
+  const body = useMemo(() => (receives ? sample.body : exampleEvent(trigger.trigger)), [receives, sample.body, trigger.trigger])
   const draftText = JSON.stringify(draft)
   const [savedText, setSavedText] = useState(draftText)
   const dirty = draftText !== savedText
@@ -128,7 +128,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
 
   const testRun = () => attempt(async () => {
     await saveIfDirty()
-    const { runId } = await (webhook ? api.testRun(saved.id) : api.runNow(saved.id))
+    const { runId } = await (receives ? api.testRun(saved.id) : api.runNow(saved.id))
     setRun(await api.run(runId))
   })
 
@@ -176,7 +176,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
   }, [run])
 
   // an event while listening
-  const listening = webhook && sample.listeningUntil !== null
+  const listening = receives && sample.listeningUntil !== null
   usePoll(listening, 1500, useCallback(async () => setSample(await api.sample(saved.id)), [saved.id]))
 
   const infoOf = (type: string) => catalog.steps.find((s) => s.type === type)?.info
@@ -242,7 +242,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
     setMessage(null)
     try {
       const { nodes: draftNodes, edges: draftEdges } = draft
-      const result = await api.testStep({ name, nodes: draftNodes, edges: draftEdges, node: id, body: body ?? '', outputs, waitSample })
+      const result = await api.testStep({ name, nodes: draftNodes, edges: draftEdges, node: id, body: body ?? '', outputs, waitSample, ...(receives && sample.event ? { event: sample.event } : {}) })
       setResults((old) => ({ ...old, [id]: result }))
       if (result.error === null) setOutputs((old) => ({ ...old, [id]: result.output }))
     } catch (e) {
@@ -301,8 +301,8 @@ export function Editor({ initial, catalog, initialSample, others }: {
             <Download size={15} /> <span className="wide">Export</span>
           </a>
           <button disabled={busy || steps.length === 0} onClick={() => void testRun()} 
-            title={webhook ? 'Runs every step for real, on the sample event' : 'Saves, then runs every step for real'}>
-            <Play size={15} /> {webhook ? 'Test run' : 'Run now'}
+            title={receives ? 'Runs every step for real, on the sample event' : 'Saves, then runs every step for real'}>
+            <Play size={15} /> {receives ? 'Test run' : 'Run now'}
           </button>
           <button className="primary" disabled={busy || !dirty} onClick={() => void save()}><Save size={15} /> Save</button>
           <span className="on-off">
@@ -355,7 +355,7 @@ export function Editor({ initial, catalog, initialSample, others }: {
             deleteKeyCode={['Backspace', 'Delete']} />
           {run && (
             <div className="run-bar" role="status">
-              <Link to={`/runs/${run.run.id}`}>{webhook ? 'Test run' : 'Run'} {run.run.id}</Link> <Status status={run.run.status} />
+              <Link to={`/runs/${run.run.id}`}>{receives ? 'Test run' : 'Run'} {run.run.id}</Link> <Status status={run.run.status} />
               <button className="quiet" onClick={() => setRun(null)}>Clear</button>
             </div>
           )}
@@ -382,9 +382,9 @@ export function Editor({ initial, catalog, initialSample, others }: {
               if (on) await saveIfDirty() // events are checked with the saved secret
               setSample(await (on ? api.listen(saved.id) : api.stopListening(saved.id)))
             })}
-            onSaveSample={async (body) => {
+            onSaveSample={async (body, event) => {
               try {
-                setSample(await api.saveSample(saved.id, body))
+                setSample(await (event ? api.saveSample(saved.id, body, event) : api.saveSample(saved.id, body)))
               } catch (e) {
                 fail(e)
                 throw e

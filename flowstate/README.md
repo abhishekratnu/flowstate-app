@@ -213,6 +213,36 @@ To call these apps back, use an API key connection in an `http` step.
   subscribed to it: `POST https://graph.instagram.com/<version>/<account id>/subscribed_apps`. Comments
   also need Meta's Advanced Access.
 
+## GitHub App
+
+With this, each user connects their own GitHub and gets all its events, with no webhook or secret to set up.
+(The repository webhook above still works.)
+
+1. Register an app at https://github.com/settings/apps/new:
+
+   | Field | Value |
+   |---|---|
+   | Homepage URL | anything, such as your public address |
+   | Callback URL | `<address you open Flowstate at>/oauth/callback/github`, such as `http://localhost:8080/oauth/callback/github` |
+   | Setup URL | the same, with **Redirect on update** ticked |
+   | Request user authorization (OAuth) during installation | off |
+   | Webhook URL | `<public https address>/hooks/app/github` |
+   | Webhook secret | a long random text of your own |
+   | Repository permissions | **Read-only** for what you want events from: Contents, Issues, Pull requests and so on |
+   | Organization permissions | Members: **Read-only**, if organisations should be connectable |
+   | Subscribe to events | tick the ones you want. Only ticked events are ever sent |
+   | Where can it be installed | **Any account**, if others will use it |
+
+2. Create a client secret on the app's page, set the four `FLOWSTATE_GITHUB_APP_*` variables in `.env`, and
+   restart.
+3. Under **Connections**, press **Connect GitHub**, install the app and choose **All repositories** to include
+   ones you create later.
+4. In a workflow, set **Starts** to **App event**, choose the events and switch it on.
+
+GitHub must be able to reach the webhook URL, so on your own computer you need a tunnel to it. The callback
+can stay on `localhost`. A personal account, or an organisation you are an admin of, can be connected.
+Steps read the event as `{{trigger.body...}}` and its kind, such as `issues`, as `{{trigger.event}}`.
+
 ## API
 
 | Request | Does |

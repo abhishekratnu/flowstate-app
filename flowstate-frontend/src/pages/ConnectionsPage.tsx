@@ -13,6 +13,7 @@ const FAILURES: Record<string, string> = {
   expired: 'That sign-in took too long or was already used. Start again.',
   refused: 'The app did not accept the request. Check its client ID, secret and registered address on the server.',
   name: 'Another connection got that name in the meantime. Choose another.',
+  none: 'No account of yours has the app installed. Install it, then connect again. Organisations can only be connected by their admins.',
 }
 
 /** Accounts at other apps: connect, reconnect, delete. */
@@ -61,6 +62,7 @@ export function ConnectionsPage() {
       {search.has('connected') && <div className="notice good" role="status">Connected. Runs that were waiting for it go on by themselves.</div>}
       {failed !== null && <Notice onClose={() => setSearch({}, { replace: true })}>{FAILURES[failed] ?? 'Connecting did not work. Try again.'}</Notice>}
       {error && <Notice onClose={() => setError(null)}>{error}</Notice>}
+      {!chosen && <AppsThatSendEvents />}
       {data && !data.ready && (
         <div className="empty">
           <h2>One setting is missing</h2>
@@ -114,6 +116,59 @@ export function ConnectionsPage() {
           onSignIn={(name) => void signIn({ app: chosen.id, name })}
           onKey={async (key) => { if (await act(() => api.addKey({ app: chosen.id, ...key }))) setChosen(null) }} />
       )}
+    </>
+  )
+}
+
+/** Apps installed on the user's account there, whose events can start workflows. */
+function AppsThatSendEvents() {
+  const { data, error, setError, reload } = useLoad(api.installations, [])
+  const [busy, setBusy] = useState(false)
+
+  const act = async (action: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      await reload()
+    } catch (e) {
+      setError(describe(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      {error && <Notice onClose={() => setError(null)}>{error}</Notice>}
+      {data?.apps.map((app) => (
+        <section className="events-app" key={app.id} aria-label={`${app.label} events`}>
+          <h2>{app.label} events</h2>
+          {app.installations.length > 0 && (
+            <ul className="list">
+              {app.installations.map((i) => (
+                <li key={i.id}>
+                  <span className="list-main">{i.account}{i.suspended && <span className="muted">Suspended on {app.label}</span>}</span>
+                  <button className="icon" aria-label={`Disconnect ${i.account}`} disabled={busy}
+                    onClick={() => window.confirm(`Stop taking events from “${i.account}”?`) && void act(() => api.disconnect(i.id))}>
+                    <Trash2 size={16} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {app.missing.length > 0 ? (
+            <>
+              <p className="wrong-text">Set these on the server first: {app.missing.map((m) => <code key={m}>{m} </code>)}</p>
+              <p className="help">Register the app with callback <code>{app.callback}</code> and webhook <code>{app.eventsUrl}</code>.</p>
+            </>
+          ) : (
+            <button className="primary" disabled={busy} onClick={() => void act(async () => leave((await api.install(app.id)).url))}>
+              <LogIn size={15} /> Connect {app.label}
+            </button>
+          )}
+        </section>
+      ))}
     </>
   )
 }

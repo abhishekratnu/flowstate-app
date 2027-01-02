@@ -1,5 +1,5 @@
 import type {
-  Catalog, Connection, Connections, Draft, NewKey, Problem, Run, Undo, RunSummary, Sample, Step, Edge, Summary, Template, TestResult, Version, Workflow,
+  InstallableApp, Catalog, Connection, Connections, Draft, NewKey, Problem, Run, Undo, RunSummary, Sample, Step, Edge, Summary, Template, TestResult, Version, Workflow,
 } from './types'
 
 export class ApiError extends Error {
@@ -78,12 +78,13 @@ export const api = {
     (await (await send('POST', '/api/workflows/import', yaml, 'application/yaml')).json()) as Summary[],
 
   sample: (id: number) => json<Sample>('GET', `/api/workflows/${id}/sample`),
-  saveSample: async (id: number, body: string) =>
-    (await (await send('PUT', `/api/workflows/${id}/sample`, body, 'text/plain;charset=UTF-8')).json()) as Sample,
+  saveSample: async (id: number, body: string, event?: string | null) =>
+    (await (await send('PUT', `/api/workflows/${id}/sample${event ? `?event=${encodeURIComponent(event)}` : ''}`, body,
+      'text/plain;charset=UTF-8')).json()) as Sample,
   listen: (id: number) => json<Sample>('POST', `/api/workflows/${id}/listen`),
   stopListening: (id: number) => json<Sample>('DELETE', `/api/workflows/${id}/listen`),
 
-  testStep: (test: { nodes: Step[]; edges: Edge[]; name: string; node: string; body: string; outputs: Record<string, unknown>; waitSample?: string }) =>
+  testStep: (test: { nodes: Step[]; edges: Edge[]; name: string; node: string; body: string; outputs: Record<string, unknown>; waitSample?: string; event?: string | null }) =>
     json<TestResult>('POST', '/api/test-step', test),
   testRun: (id: number) => json<{ runId: number }>('POST', `/api/workflows/${id}/test-run`),
 
@@ -100,6 +101,11 @@ export const api = {
   authorize: (what: { app: string; name: string } | { id: number }) =>
     json<{ url: string }>('POST', '/api/connections/authorize', what),
   removeConnection: async (id: number) => void (await send('DELETE', `/api/connections/${id}`)),
+
+  installations: () => json<{ apps: InstallableApp[] }>('GET', '/api/installations'),
+  /** Gives the address of the app's page to send the browser to. */
+  install: (app: string) => json<{ url: string }>('POST', '/api/installations', { app }),
+  disconnect: async (id: number) => void (await send('DELETE', `/api/installations/${id}`)),
 
   runs: (workflowId?: number) => json<RunSummary[]>('GET', `/api/runs${workflowId === undefined ? '' : `?workflowId=${workflowId}`}`),
   run: (id: number) => json<Run>('GET', `/api/runs/${id}`),

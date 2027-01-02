@@ -19,4 +19,9 @@ public interface Connector {
 	default Optional<Auth> auth() {
 		return Optional.empty();
 	}
+
+	/** For an app whose users install it once and then get all its events. */
+	default Optional<AppEvents> appEvents() {
+		return Optional.empty();
+	}
 }
