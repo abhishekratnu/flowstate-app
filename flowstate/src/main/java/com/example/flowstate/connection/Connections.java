@@ -32,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import com.example.flowstate.installation.InstallationStore;
+import com.example.flowstate.connector.AppEvents;
 import com.example.flowstate.connector.Auth;
 import com.example.flowstate.connector.Connector;
 
@@ -65,6 +67,7 @@ public class Connections implements Accounts {
 	private record Credentials(String accessToken, String refreshToken) {
 	}
 
+	private final InstallationStore installations;
 	private static final Logger LOG = LoggerFactory.getLogger(Connections.class);
 
 	private static final Pattern NAME = Pattern.compile("[^\\p{Cntrl}{}]{1,64}");
@@ -90,7 +93,8 @@ public class Connections implements Accounts {
 
 	Connections(ConnectionStore store, Vault vault, OAuthClient oauth, List<Connector> connectors,
 			Environment environment, TransactionTemplate transaction, ApplicationEventPublisher events,
-			JsonMapper json, Clock clock) {
+			JsonMapper json, Clock clock, InstallationStore installations) {
+		this.installations = installations;
 		this.store = store;
 		this.vault = vault;
 		this.oauth = oauth;
@@ -232,9 +236,10 @@ public class Connections implements Accounts {
 	/**
 	 * The browser is back.
 	 *
+	 * @return false if the app also sends events, and this account may not have them
 	 * @throws NotConnected with "expired", "denied", "refused" or "name"
 	 */
-	public void finish(String app, String state, String code, String error) throws NotConnected {
+	public boolean finish(String app, String state, String code, String error) throws NotConnected {
 		var pending = state == null ? null : store.takePending(hash(state)).orElse(null);
 		// an app must not be able to finish what was begun with another
 		if (pending == null || !pending.app().equals(app)) {
@@ -260,6 +265,24 @@ public class Connections implements Accounts {
 		}
 		if (!saved) {
 			throw new NotConnected("expired");
+		}
+		return installed(app, tokens);
+	}
+
+	/** For an app that connecting also installs: remembers where, so that its events find their way. */
+	private boolean installed(String app, OAuthClient.Tokens tokens) {
+		var events = connectors.get(app).appEvents().filter(AppEvents::installedByConnecting).orElse(null);
+		if (events == null) {
+			return true;
+		}
+		try {
+			var found = events.installedWith(tokens.access(), tokens.answer());
+			found.ifPresent(installation -> installations.save(app, installation.id(), installation.account()));
+			return found.isPresent();
+		}
+		catch (IOException e) {
+			LOG.warn("{} did not say who connected: {}", app, e.getMessage());
+			return false;
 		}
 	}
 

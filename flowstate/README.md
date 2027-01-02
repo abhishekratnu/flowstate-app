@@ -182,23 +182,29 @@ database at http://localhost:8090. The login is in `src/test/java/com/example/fl
 
 ## Slack
 
-Flowstate needs a public https address (`FLOWSTATE_PUBLIC_URL`).
+Flowstate needs a public https address (`FLOWSTATE_PUBLIC_URL`). The server's owner registers one Slack app;
+each user then presses **Connect Slack**.
 
 1. At https://api.slack.com/apps create an app, just for Flowstate: switching on PKCE cannot be undone
    without Slack's support.
 2. Under **OAuth & Permissions** switch on **PKCE**, leave token rotation off, add the redirect URL
    `<public address>/oauth/callback/slack`, and add the bot scopes `chat:write`, `reactions:write`,
-   `app_mentions:read` and `channels:history`.
+   `reactions:read`, `app_mentions:read`, `channels:history` and `users:read`.
 3. In `.env` set `FLOWSTATE_OAUTH_SLACK_CLIENT_ID` and `SLACK_WEBHOOK_SECRET` (the app's signing secret),
    then restart.
-4. Under **Connections**, connect Slack. Invite the bot to a channel with `/invite @name`.
-5. To start a workflow from Slack, make it from a Slack template (or choose the `slack` connector and
-   `SLACK_WEBHOOK_SECRET`), copy its address into **Event Subscriptions**, subscribe to `app_mention` or
-   `message.channels`, and switch the workflow on.
+4. Under **Event Subscriptions** switch events on, set the request URL to `<public address>/hooks/app/slack`,
+   and subscribe to the bot events `app_mention`, `message.channels`, `reaction_added` and `app_uninstalled`.
+5. So that other workspaces can install it, switch on **Manage Distribution → Public Distribution**.
+6. Under **Connections**, press **Connect Slack**, then invite the bot to a channel with `/invite @name`.
+7. In a workflow, set **Starts** to **App event**, choose Slack and the events, and switch it on.
 
-Slack sends all events to one address, so one Slack app can start one workflow. A workflow that answers
-messages must leave out bots', or it answers itself: the templates do. A message can be sent twice if
-the server stops between sending and saving. Sent messages cannot be undone.
+Anyone can connect Slack to send messages. Only an **admin of the workspace** also gets its events, because
+they show what the bot sees. What the bot itself does, edits, and private conversations start nothing. A
+connection made before these scopes has to be reconnected.
+
+The owner can still start one workflow from its own address instead, as the Slack templates do: choose the
+`slack` connector and `SLACK_WEBHOOK_SECRET` and use that address as the request URL. A message can be sent
+twice if the server stops between sending and saving. Sent messages cannot be undone.
 
 ## GitHub, Stripe, HubSpot, Instagram
 

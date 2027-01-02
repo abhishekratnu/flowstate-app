@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,7 +51,7 @@ class AppEventController {
 	}
 
 	@PostMapping("/hooks/app/{app}")
-	ResponseEntity<Void> receive(@PathVariable String app, HttpServletRequest request) throws IOException {
+	ResponseEntity<?> receive(@PathVariable String app, HttpServletRequest request) throws IOException {
 		var events = connectors.containsKey(app) ? connectors.get(app).appEvents().orElse(null) : null;
 		if (events == null || !events.missing().isEmpty()) {
 			return status(HttpStatus.NOT_FOUND);
@@ -62,6 +63,10 @@ class AppEventController {
 		var delivery = events.verify(request::getHeader, body).orElse(null);
 		if (delivery == null) {
 			return status(HttpStatus.UNAUTHORIZED);
+		}
+		var reply = events.handshake(body).orElse(null);
+		if (reply != null) {
+			return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(reply);
 		}
 		if (delivery.installation() != null) {
 			// every workflow it starts is saved and queued, or none is and the app sends it again

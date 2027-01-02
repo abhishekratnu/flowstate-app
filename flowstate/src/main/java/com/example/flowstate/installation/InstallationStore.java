@@ -38,7 +38,7 @@ public class InstallationStore {
 				.list();
 	}
 
-	void save(String app, String externalId, String account) {
+	public void save(String app, String externalId, String account) {
 		jdbc.sql("""
 				insert into app_installation (owner_id, app, external_id, account) values (?, ?, ?, ?)
 				on conflict (owner_id, app, external_id) do update set account = excluded.account""")

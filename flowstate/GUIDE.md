@@ -3,8 +3,8 @@
 How this project works, explained for someone who knows nothing about it: the logic, the
 technology and the code. It is updated after every implementation (see the log at the end).
 
-Current state: **milestones 1 to 13 and 16 to 19 are built, and the GitHub part of 20,** plus incoming webhooks for GitHub, Stripe, HubSpot and
-Instagram. 428 server tests and 73 editor tests passed on 2027-01-02.
+Current state: **milestones 1 to 13 and 16 to 19 are built, and the GitHub and Slack parts of 20,** plus incoming webhooks for GitHub, Stripe, HubSpot and
+Instagram. 434 server tests and 74 editor tests passed on 2027-01-02.
 GitHub events and email have been tried against the real services; the other apps have not.
 
 ---
@@ -984,6 +984,23 @@ column, which steps read as `{{trigger.event}}`.
 **Limits.** Someone who stops being an organisation's admin keeps receiving its events until they connect
 again or disconnect. Registering webhooks for other apps is still to come.
 
+### Milestone 20, second part: one Slack app for everyone
+
+Before this, a Slack app could start only one workflow, whose address was pasted into Slack. Now all events
+come to `/hooks/app/slack`, signed with the app's signing secret, and each names its **workspace**.
+
+Connecting Slack is also what installs the app, so nothing extra is pressed. When Slack hands over the
+token it says which workspace it is for, and that answer comes straight from Slack, not through the browser.
+[SlackEvents.java](src/main/java/com/example/flowstate/connectors/slack/SlackEvents.java) then asks whether
+whoever connected is an admin there. Only then is the workspace recorded for them: its events show what the
+bot sees, which may take in channels an ordinary member is not in.
+
+An event starts the workflows of everyone who connected its workspace and asked for that kind. What the bot
+did itself starts nothing, or a workflow that replies would reply to itself for ever. Neither do edits, joins
+or private conversations. Removing the app from the workspace ends it.
+
+---
+
 ## 16. Testing
 
 Tests are written **first**: code that states what should happen, then the code that makes it
@@ -1074,3 +1091,4 @@ The full list is in [PLAN.md](PLAN.md).
 | 2027-01-02 | Milestone 20, first part: GitHub App, **Connect GitHub**, and an App event trigger |
 | 2027-01-02 | Milestones 18 and 19: secrets per user, private addresses refused, limits, fair share of workers, suspension |
 | 2027-01-02 | Stage E, first part: terms and privacy pages, a box to agree at sign-up |
+| 2027-01-02 | Stage F: one Slack app for every workspace, with events to tick. Not yet tried against real Slack |

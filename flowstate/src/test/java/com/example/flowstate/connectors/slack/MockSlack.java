@@ -32,6 +32,10 @@ class MockSlack {
 	final List<Map<String, String>> exchanges = new ArrayList<>();
 	final List<String> exchangeAuthorizations = new ArrayList<>();
 	private String challenge;
+	/** The workspace whoever signs in next belongs to. */
+	volatile String team;
+	/** Whether they are an admin of it. */
+	volatile boolean admin;
 	private final HttpServer server;
 
 	MockSlack() {
@@ -45,7 +49,13 @@ class MockSlack {
 		server.createContext("/api/chat.postMessage", exchange -> api(exchange, "chat.postMessage",
 				"{\"ok\":true,\"channel\":\"C123\",\"ts\":\"1700000000.000100\"}"));
 		server.createContext("/api/reactions.add", exchange -> api(exchange, "reactions.add", "{\"ok\":true}"));
+		// asked while connecting, so not counted among the calls that steps make
+		server.createContext("/api/users.info", exchange -> answer(exchange,
+				("Bearer " + TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))
+						? "{\"ok\":true,\"user\":{\"id\":\"U1\",\"is_admin\":" + admin + ",\"is_owner\":false}}"
+						: "{\"ok\":false,\"error\":\"invalid_auth\"}"));
 		server.start();
+		reset();
 	}
 
 	String base() {
@@ -58,6 +68,8 @@ class MockSlack {
 		exchanges.clear();
 		exchangeAuthorizations.clear();
 		challenge = null;
+		team = "T1";
+		admin = true;
 	}
 
 	/** The owner presses Allow. Returns the address the browser is then sent to. */
@@ -75,7 +87,8 @@ class MockSlack {
 				&& challenge.equals(hash(form.get("code_verifier")));
 		answer(exchange, right ? """
 				{"ok":true,"access_token":"%s","token_type":"bot","scope":"chat:write,reactions:write",
-				"bot_user_id":"U0BOT","app_id":"A1","team":{"id":"T1","name":"Test"}}""".formatted(TOKEN)
+				"bot_user_id":"U0BOT","app_id":"A1","team":{"id":"%s","name":"Test %s"},"authed_user":{"id":"U1"}}"""
+				.formatted(TOKEN, team, team)
 				: "{\"ok\":false,\"error\":\"invalid_code\"}");
 	}
 

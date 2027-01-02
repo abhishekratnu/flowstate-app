@@ -146,6 +146,19 @@ class WorkflowApiTest {
 		perform(post("/api/workflows").content(DRAFT)).andExpect(status().isConflict());
 	}
 
+	/** The editor sends back the trigger as it was given. */
+	@Test
+	void aWorkflowCanBeSavedAgainWithTheTriggerAsItWasRead() throws Exception {
+		var id = create();
+		var read = perform(get("/api/workflows/" + id)).andReturn().getResponse().getContentAsString();
+		var trigger = tools.jackson.databind.json.JsonMapper.builder().build().readTree(read).get("trigger");
+
+		perform(put("/api/workflows/" + id)
+				.content(DRAFT.replaceFirst("\\{", "{\"version\": 1, \"trigger\": " + trigger + ", ")))
+				.andExpect(status().isOk());
+		assertThat(trigger.propertyNames()).containsExactly("type");
+	}
+
 	@Test
 	void eachSaveIsANewVersionAndTheOldOnesStay() throws Exception {
 		var id = create();

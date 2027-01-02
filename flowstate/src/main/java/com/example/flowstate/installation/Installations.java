@@ -25,8 +25,12 @@ import com.example.flowstate.connector.Connector;
 @Service
 public class Installations {
 
-	/** @param missing the environment variables the server still needs */
-	public record App(String id, String label, List<String> missing, List<InstallationStore.Row> installations) {
+	/**
+	 * @param missing the environment variables the server still needs
+	 * @param connects whether connecting an account is what installs it
+	 */
+	public record App(String id, String label, List<String> missing, boolean connects,
+			List<InstallationStore.Row> installations) {
 	}
 
 	private static final Logger LOG = LoggerFactory.getLogger(Installations.class);
@@ -46,14 +50,16 @@ public class Installations {
 		this.clock = clock;
 	}
 
+	/** Whether signing in here is this class's to finish. */
 	public boolean handles(String app) {
-		return connectors.containsKey(app);
+		return connectors.containsKey(app) && !events(app).installedByConnecting();
 	}
 
 	public List<App> apps() {
 		var installed = store.all();
 		return connectors.values().stream()
 				.map(connector -> new App(connector.id(), connector.label(), events(connector.id()).missing(),
+						events(connector.id()).installedByConnecting(),
 						installed.stream().filter(row -> row.app().equals(connector.id())).toList()))
 				.sorted((a, b) -> a.label().compareToIgnoreCase(b.label()))
 				.toList();
@@ -66,6 +72,9 @@ public class Installations {
 
 	private String start(String app, String redirectUri, boolean afterSetup) {
 		var events = events(app);
+		if (events.installedByConnecting()) {
+			throw new IllegalArgumentException(app + " is connected like any account");
+		}
 		if (!events.missing().isEmpty()) {
 			throw new IllegalArgumentException("set these on the server first: " + String.join(", ", events.missing()));
 		}

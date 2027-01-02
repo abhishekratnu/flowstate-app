@@ -30,6 +30,7 @@ const addKey = vi.spyOn(api, 'addKey')
 const replaceKey = vi.spyOn(api, 'replaceKey')
 const remove = vi.spyOn(api, 'removeConnection')
 const secrets = vi.spyOn(api, 'secrets')
+const installations = vi.spyOn(api, 'installations')
 const saveSecret = vi.spyOn(api, 'saveSecret')
 
 function open(data: Connections, at = '/connections') {
@@ -44,6 +45,7 @@ beforeEach(() => {
   replaceKey.mockResolvedValue(crm)
   remove.mockResolvedValue(undefined)
   secrets.mockResolvedValue([])
+  installations.mockResolvedValue({ apps: [] })
   saveSecret.mockResolvedValue(undefined)
 })
 
@@ -139,4 +141,14 @@ test('a secret is saved under a name, and only the name is shown afterwards', as
   expect(saveSecret).toHaveBeenCalledWith('MY_WEBHOOK_SECRET', 'whsec_abc')
   expect(await screen.findByText('MY_WEBHOOK_SECRET')).toBeInTheDocument()
   expect(screen.getByLabelText('Secret value')).toHaveValue('')
+})
+
+test('for an app that connecting installs, the events button signs in like any connection', async () => {
+  installations.mockResolvedValue({
+    apps: [{ id: 'slack', label: 'Slack', connects: true, missing: [], callback: 'c', eventsUrl: 'e', installations: [] }],
+  })
+  open(overview())
+  await userEvent.click(await screen.findByRole('button', { name: 'Connect Slack' }))
+
+  expect(authorize).toHaveBeenCalledWith({ app: 'slack', name: 'Slack' })
 })

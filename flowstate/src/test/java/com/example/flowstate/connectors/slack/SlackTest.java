@@ -99,7 +99,7 @@ class SlackTest {
 	void signsInWithPkceAndNoClientSecretAndKeepsTheBotToken(CapturedOutput output) throws Exception {
 		var url = authorize();
 		assertThat(url).startsWith(slack.base() + "/oauth/v2/authorize?").contains("code_challenge=",
-				"scope=chat:write,reactions:write,app_mentions:read,channels:history");
+				"scope=chat:write,reactions:write,reactions:read,app_mentions:read,channels:history,users:read");
 
 		callback(slack.allow(url), "connected");
 

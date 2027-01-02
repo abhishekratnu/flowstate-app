@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import org.springframework.scheduling.support.CronExpression;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
@@ -45,6 +46,7 @@ public record Trigger(String type, String cron, String timeZone, List<String> ev
 		this(type, cron, timeZone, null);
 	}
 
+	@JsonIgnore
 	public boolean isApp() {
 		return type.equals(APP_TYPE);
 	}
@@ -66,10 +68,12 @@ public record Trigger(String type, String cron, String timeZone, List<String> ev
 		return type.equals(WEBHOOK_TYPE) || type.equals(SCHEDULE_TYPE) || type.equals(MANUAL_TYPE) || type.equals(APP_TYPE);
 	}
 
+	@JsonIgnore
 	public boolean isWebhook() {
 		return type.equals(WEBHOOK_TYPE);
 	}
 
+	@JsonIgnore
 	public boolean isSchedule() {
 		return type.equals(SCHEDULE_TYPE);
 	}

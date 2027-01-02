@@ -60,9 +60,11 @@ export function ConnectionsPage() {
         {chosen && <button className="quiet end" onClick={() => setChosen(null)}><ArrowLeft size={15} /> All connections</button>}
       </div>
       {search.has('connected') && <div className="notice good" role="status">Connected. Runs that were waiting for it go on by themselves.</div>}
+      {search.has('noevents') && <div className="notice" role="status">Steps can use this connection, but its events can only be taken by an admin of the workspace.</div>}
       {failed !== null && <Notice onClose={() => setSearch({}, { replace: true })}>{FAILURES[failed] ?? 'Connecting did not work. Try again.'}</Notice>}
       {error && <Notice onClose={() => setError(null)}>{error}</Notice>}
-      {!chosen && <AppsThatSendEvents />}
+      {!chosen && <AppsThatSendEvents taken={data?.connections.map((c) => c.name) ?? []}
+        onSignIn={(app, name) => void signIn({ app, name })} />}
       {!chosen && <Secrets />}
       {data && !data.ready && (
         <div className="empty">
@@ -186,7 +188,7 @@ function Secrets() {
 }
 
 /** Apps installed on the user's account there, whose events can start workflows. */
-function AppsThatSendEvents() {
+function AppsThatSendEvents({ taken, onSignIn }: { taken: string[]; onSignIn: (app: string, name: string) => void }) {
   const { data, error, setError, reload } = useLoad(api.installations, [])
   const [busy, setBusy] = useState(false)
 
@@ -228,7 +230,9 @@ function AppsThatSendEvents() {
               <p className="help">Register the app with callback <code>{app.callback}</code> and webhook <code>{app.eventsUrl}</code>.</p>
             </>
           ) : (
-            <button className="primary" disabled={busy} onClick={() => void act(async () => leave((await api.install(app.id)).url))}>
+            <button className="primary" disabled={busy} onClick={() => app.connects
+              ? onSignIn(app.id, freeName(app.label, taken))
+              : void act(async () => leave((await api.install(app.id)).url))}>
               <LogIn size={15} /> Connect {app.label}
             </button>
           )}

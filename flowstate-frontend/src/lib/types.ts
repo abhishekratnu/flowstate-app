@@ -107,6 +107,8 @@ export interface InstallableApp {
   id: string
   label: string
   /** variables the server still needs */
+  /** Connecting an account is what installs it, as with Slack. */
+  connects?: boolean
   missing: string[]
   /** the addresses to register with the app */
   callback: string

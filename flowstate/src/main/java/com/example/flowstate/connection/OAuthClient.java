@@ -43,8 +43,15 @@ class OAuthClient {
 	record Client(String app, String id, String secret, Auth.OAuth2 auth) {
 	}
 
-	/** @param refresh null if the app gave none */
-	record Tokens(String access, String refresh, Instant expiresAt) {
+	/**
+	 * @param refresh null if the app gave none
+	 * @param answer what else the app sent with them
+	 */
+	record Tokens(String access, String refresh, Instant expiresAt, Map<String, Object> answer) {
+
+		Tokens(String access, String refresh, Instant expiresAt) {
+			this(access, refresh, expiresAt, Map.of());
+		}
 	}
 
 	record Start(String url, String verifier) {
@@ -148,7 +155,7 @@ class OAuthClient {
 			var refresh = response.getRefreshToken() == null ? oldRefresh : response.getRefreshToken().getTokenValue();
 			var ends = Boolean.TRUE.equals(response.getAdditionalParameters().get(HAS_LIFETIME));
 			return new Tokens(response.getAccessToken().getTokenValue(), refresh,
-					ends ? response.getAccessToken().getExpiresAt() : null);
+					ends ? response.getAccessToken().getExpiresAt() : null, response.getAdditionalParameters());
 		}
 		catch (OAuth2AuthorizationException e) {
 			// no cause: it can hold the whole answer

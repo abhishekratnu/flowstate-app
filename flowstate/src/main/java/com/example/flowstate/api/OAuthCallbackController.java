@@ -30,8 +30,8 @@ class OAuthCallbackController {
 					InstallationController.callback(app));
 		}
 		try {
-			connections.finish(app, state, code, error);
-			return "redirect:/connections?connected";
+			return connections.finish(app, state, code, error) ? "redirect:/connections?connected"
+					: "redirect:/connections?connected&noevents";
 		}
 		catch (Connections.NotConnected e) {
 			// one of a few words of our own, never the app's text
